@@ -1,0 +1,11 @@
+{
+  "id": "cookie-clicker",
+  "name": "Cookie Clicker",
+  "description": "Tap the cookie, buy upgrades, and build a tiny cookie empire.",
+  "partyMode": false,
+  "maxPlayers": 1,
+  "players": "1",
+  "accent": "#b06000",
+  "icon": "Icon/icon.svg",
+  "entry": "Code/index.html"
+}

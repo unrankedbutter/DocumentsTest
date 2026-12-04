@@ -1,0 +1,301 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>2048</title>
+<link rel="stylesheet" href="../../shared/game.css">
+<style>
+  .score-row { display: flex; justify-content: center; gap: 10px; flex-wrap: wrap; }
+  .score-box { min-width: 94px; padding: 8px 16px; border-radius: 12px; background: #f1f3f4; text-align: center; }
+  .score-box span { display: block; font-size: 11px; letter-spacing: .08em; text-transform: uppercase; color: #5f6368; font-weight: 600; }
+  .score-box strong { font-size: 22px; color: #1f1f1f; }
+  .board-wrap { display: flex; justify-content: center; }
+  .board {
+    position: relative;
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 10px;
+    width: min(460px, 100%);
+    padding: 12px;
+    border-radius: 16px;
+    background: #bbada0;
+    touch-action: none;
+    user-select: none;
+  }
+  .tile {
+    aspect-ratio: 1;
+    border-radius: 9px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-weight: 800;
+    font-size: clamp(20px, 5.5vw, 48px);
+    background: #cdc1b4;
+    color: #776e65;
+    transition: transform .08s ease;
+  }
+  .tile[data-v="2"] { background: #eee4da; }
+  .tile[data-v="4"] { background: #ede0c8; }
+  .tile[data-v="8"] { background: #f2b179; color: #fff; }
+  .tile[data-v="16"] { background: #f59563; color: #fff; }
+  .tile[data-v="32"] { background: #f67c5f; color: #fff; }
+  .tile[data-v="64"] { background: #f65e3b; color: #fff; }
+  .tile[data-v="128"] { background: #edcf72; color: #fff; font-size: clamp(18px, 4.8vw, 42px); }
+  .tile[data-v="256"] { background: #edcc61; color: #fff; font-size: clamp(18px, 4.8vw, 42px); }
+  .tile[data-v="512"] { background: #edc850; color: #fff; font-size: clamp(18px, 4.8vw, 42px); }
+  .tile[data-v="1024"] { background: #edc53f; color: #fff; font-size: clamp(15px, 4vw, 34px); }
+  .tile[data-v="2048"] { background: #edc22e; color: #fff; font-size: clamp(15px, 4vw, 34px); box-shadow: 0 0 24px rgba(237, 194, 46, .7); }
+  .tile.big { background: #3c3a32; color: #fff; font-size: clamp(13px, 3.4vw, 30px); }
+  .tile.spawn { animation: spawn .16s ease; }
+  @keyframes spawn { from { transform: scale(.55); opacity: .4; } to { transform: scale(1); opacity: 1; } }
+  .overlay {
+    position: absolute; inset: 0; border-radius: 16px; display: flex; flex-direction: column; align-items: center; justify-content: center;
+    gap: 12px; background: rgba(250, 248, 239, .84); backdrop-filter: blur(2px); text-align: center; padding: 20px;
+  }
+  .overlay[hidden] { display: none; }
+  .overlay h2 { margin: 0; font-size: 30px; color: #776e65; }
+  .overlay p { margin: 0; color: #776e65; font-size: 13px; }
+  .mobile-pad { display: none; grid-template-columns: repeat(3, 56px); gap: 8px; justify-content: center; }
+  .mobile-pad button { height: 48px; border: 1px solid #c4c7c5; background: #fff; border-radius: 10px; color: #0b57d0; font-size: 18px; cursor: pointer; }
+  .mobile-pad .up { grid-column: 2; }
+  .mobile-pad .left { grid-column: 1; }
+  .mobile-pad .down { grid-column: 2; }
+  .mobile-pad .right { grid-column: 3; }
+  @media (max-width: 640px) { .mobile-pad { display: grid; } }
+</style>
+</head>
+<body>
+<div class="game-shell">
+  <div class="game-top">
+    <div class="game-heading">
+      <img src="../Icon/icon.svg" alt="">
+      <div>
+        <h1>2048</h1>
+        <p>Join the numbers to reach 2048.</p>
+      </div>
+    </div>
+    <div class="score-row">
+      <div class="score-box"><span>Score</span><strong id="score">0</strong></div>
+      <div class="score-box"><span>Best</span><strong id="best">0</strong></div>
+    </div>
+  </div>
+
+  <div class="game-card-surface">
+    <div class="board-wrap">
+      <div class="board" id="board" tabindex="0" aria-label="2048 board">
+        <div class="overlay" id="overlay" hidden>
+          <h2 id="overlayTitle">Game over</h2>
+          <p id="overlayText">No more moves available.</p>
+          <button class="game-btn primary" id="overlayNew" type="button">Play again</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="mobile-pad" aria-label="Movement controls">
+    <button class="up" data-dir="up" type="button" aria-label="Move up">↑</button>
+    <button class="left" data-dir="left" type="button" aria-label="Move left">←</button>
+    <button class="down" data-dir="down" type="button" aria-label="Move down">↓</button>
+    <button class="right" data-dir="right" type="button" aria-label="Move right">→</button>
+  </div>
+
+  <div class="game-actions">
+    <button class="game-btn primary" id="newGame" type="button">New game</button>
+    <button class="game-btn tonal" id="undo" type="button">Undo</button>
+  </div>
+  <p class="game-help">Use the arrow keys (or swipe on a touch screen) to slide every tile. Tiles with the same number merge when they collide.</p>
+</div>
+
+<script>
+(() => {
+  "use strict";
+
+  const boardEl = document.getElementById("board");
+  const overlay = document.getElementById("overlay");
+  const overlayTitle = document.getElementById("overlayTitle");
+  const overlayText = document.getElementById("overlayText");
+  const overlayNew = document.getElementById("overlayNew");
+  const scoreEl = document.getElementById("score");
+  const bestEl = document.getElementById("best");
+  const newGameBtn = document.getElementById("newGame");
+  const undoBtn = document.getElementById("undo");
+  const BEST_KEY = "paperdocs.2048.best";
+
+  let grid = [];
+  let score = 0;
+  let best = Number(localStorage.getItem(BEST_KEY)) || 0;
+  let previous = null;
+  let won = false;
+  let over = false;
+  let spawned = null;
+
+  const empty = () => Array.from({ length: 4 }, () => Array(4).fill(0));
+
+  function addTile() {
+    const spots = [];
+    for (let r = 0; r < 4; r++) for (let c = 0; c < 4; c++) if (!grid[r][c]) spots.push([r, c]);
+    if (!spots.length) return false;
+    const [r, c] = spots[Math.floor(Math.random() * spots.length)];
+    grid[r][c] = Math.random() < 0.9 ? 2 : 4;
+    spawned = r * 4 + c;
+    return true;
+  }
+
+  function newGame() {
+    grid = empty();
+    score = 0;
+    won = false;
+    over = false;
+    previous = null;
+    spawned = null;
+    addTile();
+    addTile();
+    render();
+  }
+
+  function cloneGrid(value) { return value.map((row) => row.slice()); }
+
+  function slideLine(line) {
+    const values = line.filter((v) => v !== 0);
+    const result = [];
+    let gained = 0;
+    for (let i = 0; i < values.length; i++) {
+      if (values[i] === values[i + 1]) {
+        result.push(values[i] * 2);
+        gained += values[i] * 2;
+        if (values[i] * 2 === 2048) won = true;
+        i++;
+      } else {
+        result.push(values[i]);
+      }
+    }
+    while (result.length < 4) result.push(0);
+    return { line: result, gained };
+  }
+
+  function move(direction) {
+    if (over) return;
+    const before = cloneGrid(grid);
+    const beforeScore = score;
+    const next = empty();
+    let gained = 0;
+
+    for (let i = 0; i < 4; i++) {
+      let line;
+      if (direction === "left") line = grid[i].slice();
+      else if (direction === "right") line = grid[i].slice().reverse();
+      else if (direction === "up") line = grid.map((row) => row[i]);
+      else line = grid.map((row) => row[i]).reverse();
+
+      const slid = slideLine(line);
+      gained += slid.gained;
+      let out = slid.line;
+      if (direction === "right" || direction === "down") out = out.slice().reverse();
+
+      for (let j = 0; j < 4; j++) {
+        if (direction === "left" || direction === "right") next[i][j] = out[j];
+        else next[j][i] = out[j];
+      }
+    }
+
+    const changed = JSON.stringify(before) !== JSON.stringify(next);
+    if (!changed) return;
+    previous = { grid: before, score: beforeScore, won: false };
+    grid = next;
+    score += gained;
+    if (score > best) {
+      best = score;
+      localStorage.setItem(BEST_KEY, String(best));
+    }
+    spawned = null;
+    addTile();
+    if (!canMove()) over = true;
+    render();
+  }
+
+  function canMove() {
+    for (let r = 0; r < 4; r++) {
+      for (let c = 0; c < 4; c++) {
+        if (!grid[r][c]) return true;
+        if (c < 3 && grid[r][c] === grid[r][c + 1]) return true;
+        if (r < 3 && grid[r][c] === grid[r + 1][c]) return true;
+      }
+    }
+    return false;
+  }
+
+  function render() {
+    const overlayWas = !overlay.hidden;
+    boardEl.querySelectorAll(".tile").forEach((tile) => tile.remove());
+    for (let r = 0; r < 4; r++) {
+      for (let c = 0; c < 4; c++) {
+        const value = grid[r][c];
+        const tile = document.createElement("div");
+        tile.className = "tile" + (value > 2048 ? " big" : "") + (spawned === r * 4 + c ? " spawn" : "");
+        tile.dataset.v = value;
+        tile.textContent = value || "";
+        boardEl.insertBefore(tile, overlay);
+      }
+    }
+    scoreEl.textContent = score;
+    bestEl.textContent = best;
+    overlay.hidden = !over && !won;
+    if (over) {
+      overlayTitle.textContent = "Game over";
+      overlayText.textContent = "No more moves available. Final score: " + score;
+    } else if (won) {
+      overlayTitle.textContent = "You made 2048!";
+      overlayText.textContent = "Keep going for a higher score.";
+    }
+    undoBtn.disabled = !previous;
+  }
+
+  function undo() {
+    if (!previous) return;
+    grid = previous.grid;
+    score = previous.score;
+    previous = null;
+    over = false;
+    spawned = null;
+    render();
+  }
+
+  const keyMap = {
+    ArrowLeft: "left", ArrowRight: "right", ArrowUp: "up", ArrowDown: "down",
+    a: "left", d: "right", w: "up", s: "down", h: "left", l: "right", k: "up", j: "down"
+  };
+
+  document.addEventListener("keydown", (event) => {
+    const dir = keyMap[event.key] || keyMap[event.key.toLowerCase()];
+    if (!dir) return;
+    event.preventDefault();
+    move(dir);
+  });
+
+  document.querySelectorAll("[data-dir]").forEach((button) => {
+    button.addEventListener("click", () => move(button.dataset.dir));
+  });
+
+  let touchStart = null;
+  boardEl.addEventListener("pointerdown", (event) => {
+    touchStart = { x: event.clientX, y: event.clientY };
+  });
+  boardEl.addEventListener("pointerup", (event) => {
+    if (!touchStart) return;
+    const dx = event.clientX - touchStart.x;
+    const dy = event.clientY - touchStart.y;
+    touchStart = null;
+    if (Math.max(Math.abs(dx), Math.abs(dy)) < 24) return;
+    move(Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? "right" : "left") : (dy > 0 ? "down" : "up"));
+  });
+
+  newGameBtn.addEventListener("click", newGame);
+  overlayNew.addEventListener("click", newGame);
+  undoBtn.addEventListener("click", undo);
+  boardEl.focus();
+  newGame();
+})();
+</script>
+</body>
+</html>
