@@ -1,0 +1,11 @@
+{
+  "id": "snake",
+  "name": "Snake",
+  "description": "Eat, grow, and avoid your own tail in this quick arcade classic.",
+  "partyMode": false,
+  "maxPlayers": 1,
+  "players": "1",
+  "accent": "#188038",
+  "icon": "Icon/icon.svg",
+  "entry": "Code/index.html"
+}
