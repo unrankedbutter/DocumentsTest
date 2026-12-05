@@ -86,18 +86,7 @@ The sign-in feature uses Supabase Auth email/password accounts. The anon key is 
 
 ## Games and Party Mode
 
-Open the Games tab with `#games` or **Tools → Games**. Games live in `games/<id>/` with an icon and code folder, and a `config.json` that declares whether Party Mode is supported:
-
-```json
-{
-  "id": "tic-tac-toe",
-  "name": "Tic-Tac-Toe",
-  "partyMode": true,
-  "maxPlayers": 2,
-  "icon": "Icon/icon.svg",
-  "entry": "Code/index.html"
-}
-```
+Open the Games tab with `#games` or **Tools → Games**. Add games in `games/<id>/` and register their IDs in [`games/games.json`](games/games.json): solo games go in `games`, and only multiplayer games that implement the Party Mode API go in `partyGames`. You do not need to edit `app.js` or mark solo games individually. See [`games/README.md`](games/README.md) for details.
 
 To play together:
 

@@ -4866,7 +4866,7 @@ body, button, input, textarea, select { font-family: var(--ui-font); }
   .games-grid .game-icon { transition: none; }
 }
 
-/* Keep six flexible game tiles per row on desktop, with fewer on narrow screens. */
+/* Keep six flexible game tiles per row at every viewport width. */
 .games-grid {
   grid-template-columns: repeat(6, minmax(0, 1fr));
   justify-content: stretch;
@@ -4881,13 +4881,28 @@ body, button, input, textarea, select { font-family: var(--ui-font); }
   width: 100%;
   height: 100%;
   aspect-ratio: 1;
+  container-type: inline-size;
 }
-@media (max-width: 760px) {
-  .games-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.games-grid .game-icon .game-name {
+  padding: clamp(8px, 19cqi, 23px) clamp(3px, 6cqi, 10px) clamp(3px, 7cqi, 8px);
+  border-radius: 0 0 clamp(6px, 11cqi, 12px) clamp(6px, 11cqi, 12px);
+  font-size: clamp(6px, 10cqi, 16px);
+  line-height: 1.15;
 }
-@media (max-width: 520px) {
-  .games-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.games-grid .game-party-tag {
+  top: clamp(3px, 7cqi, 8px);
+  right: clamp(3px, 7cqi, 8px);
+  gap: clamp(1px, 1.5cqi, 4px);
+  padding: clamp(2px, 4cqi, 5px) clamp(3px, 7cqi, 8px);
+  border-radius: clamp(3px, 7cqi, 7px);
+  font-size: clamp(5px, 7.5cqi, 12px);
+  letter-spacing: clamp(0em, .08cqi, .08em);
 }
-@media (max-width: 360px) {
-  .games-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.games-grid .game-party-tag .mi {
+  font-size: clamp(7px, 11cqi, 16px);
+}
+.games-grid .game-lock-overlay .mi {
+  width: clamp(12px, 34cqi, 54px);
+  height: clamp(12px, 34cqi, 54px);
+  font-size: clamp(8px, 18cqi, 28px);
 }

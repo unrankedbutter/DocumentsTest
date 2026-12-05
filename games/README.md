@@ -25,7 +25,7 @@ games/
 
 ```json
 {
-  "games": ["drive-mad", "poly-track", "my-game"],
+  "games": ["drive-mad", "poly-track", "snow-rider", "gun-spin", "death-run-3d", "my-game"],
   "partyGames": []
 }
 ```
