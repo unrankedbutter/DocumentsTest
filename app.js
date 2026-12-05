@@ -43,13 +43,13 @@
 
   const DEFAULT_MARGINS = { top: 96, right: 96, bottom: 96, left: 96 };
 
- const KNOWN_GAME_FOLDERS = [
-  "drive-mad",
-  "poly-track",
-  "snow-rider",
-  "gun-spin",
-  "death-run-3d"
-];
+  const KNOWN_GAME_FOLDERS = [
+    "drive-mad",
+    "poly-track",
+    "snow-rider",
+    "gun-spin",
+    "death-run-3d"
+  ];
   const IMAGE_EXTS = ["png", "jpg", "jpeg", "webp", "svg", "gif", "avif"];
 
   function titleFromFolder(slug) {
@@ -57,7 +57,8 @@
       .replace(/[-_]+/g, " ")
       .replace(/\s+/g, " ")
       .trim()
-      .replace(/\b\w/g, (ch) => ch.toUpperCase());
+      .replace(/\b\w/g, (ch) => ch.toUpperCase())
+      .replace(/\b3d\b/gi, "3D");
   }
 
   function makeGameRecord(slug, iconFile, entryFile) {
@@ -113,28 +114,31 @@
   }
 
   async function discoverGameFolders() {
-    const slugs = new Set(KNOWN_GAME_FOLDERS);
+    const slugs = new Map(KNOWN_GAME_FOLDERS.map((slug) => [slug.toLowerCase(), slug]));
     try {
-      const res = await fetch("games/", { cache: "no-cache" });
+      const gamesUrl = new URL("games/", window.location.href);
+      const res = await fetch(gamesUrl.href, { cache: "no-cache" });
       if (res.ok) {
         const html = await res.text();
         const hrefs = Array.from(html.matchAll(/href=["']([^"'?#]+)["']/gi));
         for (const match of hrefs) {
-          let href = match[1];
-          try { href = decodeURIComponent(href); } catch (e) { /* keep raw */ }
-          href = href.replace(/\\/g, "/").replace(/^\.?\/games\//i, "").replace(/^\//, "");
-          if (!href.endsWith("/")) continue;
-          const parts = href.replace(/\/+$/, "").split("/").filter(Boolean);
-          const candidate = parts[parts.length - 1] || "";
-          if (candidate && candidate !== "." && candidate !== ".." && candidate.toLowerCase() !== "shared") {
-            slugs.add(candidate);
-          }
+          let target;
+          try { target = new URL(match[1], gamesUrl); } catch (e) { continue; }
+          if (target.origin !== gamesUrl.origin || !target.pathname.startsWith(gamesUrl.pathname)) continue;
+          const childDirectory = /^([^/]+)\/$/.exec(target.pathname.slice(gamesUrl.pathname.length));
+          if (!childDirectory) continue;
+
+          let candidate;
+          try { candidate = decodeURIComponent(childDirectory[1]); } catch (e) { continue; }
+          const normalized = candidate.toLowerCase();
+          if (!candidate || candidate.includes("\\") || normalized === "shared" || normalized === "games") continue;
+          slugs.set(normalized, candidate);
         }
       }
     } catch (e) {
       // Ignore when server does not list games/
     }
-    return Array.from(slugs);
+    return Array.from(slugs.values());
   }
 
   async function refreshGameRegistry() {
