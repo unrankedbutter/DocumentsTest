@@ -1,0 +1,11 @@
+{
+  "id": "poly-track",
+  "name": "Poly Track",
+  "description": "High-speed low-poly time-trial stunt racing with loops and jumps.",
+  "partyMode": false,
+  "maxPlayers": 1,
+  "players": "1",
+  "accent": "#00b8d4",
+  "icon": "Icon/icon.svg",
+  "entry": "Code/index.html"
+}
