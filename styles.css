@@ -4865,3 +4865,29 @@ body, button, input, textarea, select { font-family: var(--ui-font); }
   .games-grid .game-party-tag { animation: none; }
   .games-grid .game-icon { transition: none; }
 }
+
+/* Keep six flexible game tiles per row on desktop, with fewer on narrow screens. */
+.games-grid {
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  justify-content: stretch;
+  gap: clamp(12px, 1.6vw, 22px);
+}
+.games-grid .game-card {
+  width: 100%;
+  height: auto;
+  aspect-ratio: 1;
+}
+.games-grid .game-icon {
+  width: 100%;
+  height: 100%;
+  aspect-ratio: 1;
+}
+@media (max-width: 760px) {
+  .games-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+}
+@media (max-width: 520px) {
+  .games-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+@media (max-width: 360px) {
+  .games-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}

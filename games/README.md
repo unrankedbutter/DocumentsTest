@@ -6,53 +6,44 @@ Each game is a self-contained HTML app that opens in the **Games** tab (`#games`
 
 ```
 games/
-├─ games.json                 List of game ids shown in the library
+├─ games.json                 Solo and Party Mode game IDs
 ├─ shared/
 │  ├─ game.css                Optional shared visual styles
 │  └─ party.js                Bridge for Party Mode games
-├─ tic-tac-toe/
-│  ├─ config.json             Metadata and Party Mode support
-│  ├─ Icon/icon.svg           Square icon (SVG or PNG)
-│  └─ Code/index.html         The game
-└─ 2048/
-   ├─ config.json
-   ├─ Icon/icon.svg
-   └─ Code/index.html
+├─ my-game/
+│  ├─ icon.png                Square icon (PNG, JPG, WebP, or SVG)
+│  └─ index.html              The game
+└─ another-game/
+   ├─ icon.jpg
+   └─ index.html
 ```
 
 ## Add a game
 
-1. Create `games/<game-id>/Icon/` and `games/<game-id>/Code/`.
-2. Put a square icon in `Icon/` and the game in `Code/index.html`.
-3. Add `games/<game-id>/config.json`:
+1. Create `games/<game-id>/` and put the game page at `index.html`. Add an icon named `icon.png`, `icon.jpg`, `icon.webp`, or `icon.svg`.
+2. Add the folder ID (the folder name) to `games/games.json`:
 
 ```json
 {
-  "id": "my-game",
-  "name": "My Game",
-  "description": "One short sentence for the library card.",
-  "partyMode": false,
-  "maxPlayers": 1,
-  "players": "1",
-  "accent": "#0b57d0",
-  "icon": "Icon/icon.svg",
-  "entry": "Code/index.html"
+  "games": ["drive-mad", "poly-track", "my-game"],
+  "partyGames": []
 }
 ```
 
-4. Add the id to `games/games.json`:
-
-```json
-{
-  "games": ["tic-tac-toe", "connect-four", "2048", "memory", "snake", "cookie-clicker", "my-game"]
-}
-```
-
-The app reads these files at runtime. If they cannot be fetched (for example when opening `index.html` from `file://`), it falls back to the built-in list in `app.js`.
+Use the folder ID in the list; the card name is generated from it (for example, `my-game` becomes “My Game”). The app discovers game folders automatically when the server lists them. The JSON list also supports static hosts such as GitHub Pages, which do not provide folder listings.
 
 ## Party Mode
 
-Set `"partyMode": true` and `"maxPlayers": 2` in the game config. Only the document owner can start a party, and every participant must be ready before the owner can start the game.
+To register a Party Mode game, put its ID in `partyGames` instead of `games`. You do not need to mark every solo game as non-party. Party games are set to a two-player limit. Only the document owner can start a party, and every participant must be ready before the owner can start the game.
+
+```json
+{
+  "games": ["drive-mad", "poly-track"],
+  "partyGames": ["my-party-game"]
+}
+```
+
+The game itself must support the `DocsParty` API below; putting an ID in `partyGames` only enables the library's Party Mode controls.
 
 Add the shared bridge before your game script:
 
@@ -87,10 +78,11 @@ Rules for a good Party Mode game:
 - Keep scores inside the state or pass them as the second `sendState` argument.
 - Render spectators as read-only.
 
-`tic-tac-toe` and `connect-four` are complete examples.
+The existing game folders are single-player examples.
 
 ## Notes
 
 - Games run inside `<iframe sandbox="allow-scripts allow-same-origin allow-popups allow-forms allow-downloads">`.
 - Keep games dependency-free and mobile friendly; the player fills the screen on phones.
 - `games/shared/game.css` gives a consistent Docs-like surface. Per-game styles can extend it.
+- Run the site through a local HTTP server to load `games/games.json`; direct `file://` opening uses the built-in fallback game list.
