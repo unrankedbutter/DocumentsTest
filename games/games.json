@@ -1,11 +1,5 @@
 {
   "games": [
-    "tic-tac-toe",
-    "connect-four",
-    "2048",
-    "memory",
-    "snake",
-    "cookie-clicker",
     "drive-mad"
   ]
 }
