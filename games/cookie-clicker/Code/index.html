@@ -1,0 +1,236 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Cookie Clicker</title>
+<link rel="stylesheet" href="../../shared/game.css">
+<style>
+  .cookie-layout { display: grid; grid-template-columns: minmax(220px, 1fr) minmax(240px, 1.1fr); gap: 18px; align-items: start; }
+  .cookie-stage { display: flex; flex-direction: column; align-items: center; gap: 14px; text-align: center; }
+  .count { font-size: 34px; font-weight: 800; line-height: 1; letter-spacing: -.5px; }
+  .count small { display: block; font-size: 12px; font-weight: 500; letter-spacing: .06em; text-transform: uppercase; color: #5f6368; margin-top: 5px; }
+  .cookie-btn {
+    width: 190px; height: 190px; border: 0; border-radius: 50%; padding: 0; cursor: pointer; background: transparent;
+    filter: drop-shadow(0 14px 22px rgba(91, 52, 21, .28)); transition: transform .08s ease, filter .12s ease;
+  }
+  .cookie-btn:hover { transform: scale(1.025); filter: drop-shadow(0 16px 26px rgba(91, 52, 21, .34)); }
+  .cookie-btn:active { transform: scale(.95); }
+  .cookie-btn svg { width: 100%; height: 100%; display: block; }
+  .float {
+    position: absolute; pointer-events: none; font-weight: 800; color: #b06000; font-size: 15px;
+    animation: floatUp .8s ease forwards; z-index: 3;
+  }
+  @keyframes floatUp { from { transform: translate(-50%, 0); opacity: 1; } to { transform: translate(-50%, -46px); opacity: 0; } }
+  .cps { font-size: 12px; color: #5f6368; }
+  .upgrades { display: flex; flex-direction: column; gap: 8px; max-height: 430px; overflow: auto; padding-right: 4px; }
+  .upgrade {
+    display: flex; align-items: center; gap: 10px; width: 100%; text-align: left; padding: 9px 11px; border-radius: 12px;
+    border: 1px solid #e1e5ea; background: #fff; cursor: pointer; font: inherit; color: #1f1f1f;
+    transition: border-color .12s ease, background .12s ease, transform .08s ease;
+  }
+  .upgrade:hover:not(:disabled) { background: #fffaf2; border-color: #f2c88d; transform: translateX(1px); }
+  .upgrade:disabled { opacity: .52; cursor: not-allowed; }
+  .upgrade .emoji { width: 38px; height: 38px; border-radius: 10px; background: #fff4e0; display: flex; align-items: center; justify-content: center; font-size: 21px; flex: 0 0 auto; }
+  .upgrade .copy { min-width: 0; flex: 1; }
+  .upgrade .copy strong { display: block; font-size: 13px; }
+  .upgrade .copy span { display: block; font-size: 11px; color: #5f6368; margin-top: 1px; }
+  .upgrade .cost { font-size: 12px; font-weight: 700; color: #b06000; white-space: nowrap; }
+  .upgrade .owned { font-size: 11px; color: #137333; font-weight: 700; }
+  .mini-actions { display: flex; gap: 8px; flex-wrap: wrap; justify-content: center; }
+  .mini-actions .game-btn { height: 32px; padding: 0 13px; font-size: 12px; }
+  @media (max-width: 720px) { .cookie-layout { grid-template-columns: 1fr; } .upgrades { max-height: 300px; } .cookie-btn { width: 160px; height: 160px; } }
+</style>
+</head>
+<body>
+<div class="game-shell">
+  <div class="game-top">
+    <div class="game-heading">
+      <img src="../Icon/icon.svg" alt="">
+      <div>
+        <h1>Cookie Clicker</h1>
+        <p>Bake cookies. Buy bigger bakers.</p>
+      </div>
+    </div>
+    <span class="game-badge"><span class="dot"></span>Idle game</span>
+  </div>
+
+  <div class="game-card-surface">
+    <div class="cookie-layout">
+      <div class="cookie-stage">
+        <div class="count" id="count">0<small>cookies</small></div>
+        <div style="position:relative">
+          <button class="cookie-btn" id="cookieBtn" type="button" aria-label="Bake a cookie">
+            <svg viewBox="0 0 120 120" aria-hidden="true">
+              <circle cx="60" cy="60" r="52" fill="#e8b464"/>
+              <circle cx="60" cy="60" r="52" fill="none" stroke="#c98b3d" stroke-width="4"/>
+              <g fill="#6b3f1d">
+                <circle cx="43" cy="40" r="7"/><circle cx="78" cy="36" r="6"/><circle cx="86" cy="68" r="7"/>
+                <circle cx="54" cy="79" r="6"/><circle cx="38" cy="69" r="5"/><circle cx="69" cy="58" r="5"/>
+              </g>
+              <path d="M31 30c6-3 11-3 16 0" stroke="#f6d9a8" stroke-width="4" stroke-linecap="round" fill="none"/>
+            </svg>
+          </button>
+        </div>
+        <div class="cps" id="cps">0 cookies per second</div>
+        <div class="mini-actions">
+          <button class="game-btn tonal" id="saveBtn" type="button">Save</button>
+          <button class="game-btn tonal" id="resetBtn" type="button">Reset</button>
+        </div>
+      </div>
+      <div class="upgrades" id="upgrades"></div>
+    </div>
+  </div>
+  <p class="game-help">Click the cookie to bake. Spend cookies on bakers to earn cookies while you're away. Progress saves automatically in this browser.</p>
+</div>
+
+<script>
+(() => {
+  "use strict";
+
+  const SAVE_KEY = "paperdocs.cookieclicker.v1";
+  const countEl = document.getElementById("count");
+  const cpsEl = document.getElementById("cps");
+  const cookieBtn = document.getElementById("cookieBtn");
+  const upgradesEl = document.getElementById("upgrades");
+  const saveBtn = document.getElementById("saveBtn");
+  const resetBtn = document.getElementById("resetBtn");
+
+  const BUILDINGS = [
+    { id: "cursor", name: "Cursor", emoji: "👆", base: 15, cps: 0.1, desc: "Autoclicks once every 10 seconds." },
+    { id: "grandma", name: "Grandma", emoji: "👵", base: 100, cps: 1, desc: "A nice grandma to bake more cookies." },
+    { id: "farm", name: "Farm", emoji: "🌾", base: 1100, cps: 8, desc: "Grows cookie plants from cookie seeds." },
+    { id: "factory", name: "Factory", emoji: "🏭", base: 12000, cps: 47, desc: "Produces large quantities of cookies." },
+    { id: "mine", name: "Mine", emoji: "⛏️", base: 130000, cps: 260, desc: "Mines out cookie dough and chocolate chips." },
+    { id: "bank", name: "Bank", emoji: "🏦", base: 1400000, cps: 1400, desc: "Generates cookies from interest." },
+    { id: "temple", name: "Temple", emoji: "🛕", base: 20000000, cps: 7800, desc: "Full of precious, ancient chocolate." },
+    { id: "wizard", name: "Wizard Tower", emoji: "🧙", base: 330000000, cps: 44000, desc: "Summons cookies with magic spells." }
+  ];
+
+  let state = { cookies: 0, total: 0, owned: {}, startedAt: Date.now(), lastSaved: 0 };
+
+  function load() {
+    try {
+      const raw = localStorage.getItem(SAVE_KEY);
+      if (!raw) return;
+      const saved = JSON.parse(raw);
+      if (!saved || typeof saved !== "object") return;
+      state.cookies = Math.max(0, Number(saved.cookies) || 0);
+      state.total = Math.max(0, Number(saved.total) || 0);
+      state.owned = saved.owned && typeof saved.owned === "object" ? saved.owned : {};
+      const away = Math.max(0, Date.now() - (Number(saved.lastSaved) || Date.now()));
+      const earned = cps() * Math.min(away, 8 * 60 * 60 * 1000) / 1000;
+      if (earned > 0.5) {
+        state.cookies += earned;
+        state.total += earned;
+        setTimeout(() => toastFloat("+" + format(earned) + " while away", window.innerWidth / 2, 190), 500);
+      }
+    } catch (error) {
+      // Start fresh when the save is unreadable.
+    }
+  }
+
+  function save() {
+    state.lastSaved = Date.now();
+    localStorage.setItem(SAVE_KEY, JSON.stringify(state));
+  }
+
+  function cps() {
+    return BUILDINGS.reduce((sum, building) => sum + (state.owned[building.id] || 0) * building.cps, 0);
+  }
+
+  function cost(building) {
+    const owned = state.owned[building.id] || 0;
+    return Math.floor(building.base * Math.pow(1.15, owned));
+  }
+
+  function format(value) {
+    if (value >= 1e12) return (value / 1e12).toFixed(2) + "T";
+    if (value >= 1e9) return (value / 1e9).toFixed(2) + "B";
+    if (value >= 1e6) return (value / 1e6).toFixed(2) + "M";
+    if (value >= 1e3) return (value / 1e3).toFixed(1) + "K";
+    return Math.floor(value).toLocaleString();
+  }
+
+  function toastFloat(text, x, y) {
+    const el = document.createElement("span");
+    el.className = "float";
+    el.textContent = text;
+    el.style.left = x + "px";
+    el.style.top = y + "px";
+    document.body.appendChild(el);
+    setTimeout(() => el.remove(), 820);
+  }
+
+  function render() {
+    countEl.innerHTML = format(state.cookies) + "<small>cookies</small>";
+    cpsEl.textContent = format(cps()) + " cookies per second";
+    upgradesEl.innerHTML = "";
+    BUILDINGS.forEach((building) => {
+      const price = cost(building);
+      const owned = state.owned[building.id] || 0;
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "upgrade";
+      button.disabled = state.cookies < price;
+      button.innerHTML =
+        '<span class="emoji">' + building.emoji + "</span>" +
+        '<span class="copy"><strong>' + building.name + (owned ? ' <span class="owned">×' + owned + "</span>" : "") + "</strong><span>" + building.desc + "</span></span>" +
+        '<span class="cost">' + format(price) + "</span>";
+      button.addEventListener("click", () => buy(building, button));
+      upgradesEl.appendChild(button);
+    });
+  }
+
+  function buy(building, button) {
+    const price = cost(building);
+    if (state.cookies < price) return;
+    state.cookies -= price;
+    state.owned[building.id] = (state.owned[building.id] || 0) + 1;
+    const rect = button.getBoundingClientRect();
+    toastFloat("-" + format(price), rect.left + rect.width / 2, rect.top + 8);
+    save();
+    render();
+  }
+
+  cookieBtn.addEventListener("click", (event) => {
+    const amount = 1 + Math.floor(cps() * 0.01);
+    state.cookies += amount;
+    state.total += amount;
+    const rect = cookieBtn.getBoundingClientRect();
+    toastFloat("+" + format(amount), event.clientX || rect.left + rect.width / 2, (event.clientY || rect.top) - 6);
+    render();
+    clearTimeout(cookieBtn._saveTimer);
+    cookieBtn._saveTimer = setTimeout(save, 1200);
+  });
+
+  saveBtn.addEventListener("click", () => { save(); saveBtn.textContent = "Saved"; setTimeout(() => { saveBtn.textContent = "Save"; }, 900); });
+  resetBtn.addEventListener("click", () => {
+    if (!confirm("Reset all cookie progress? This cannot be undone.")) return;
+    localStorage.removeItem(SAVE_KEY);
+    state = { cookies: 0, total: 0, owned: {}, startedAt: Date.now(), lastSaved: 0 };
+    render();
+  });
+
+  // Passive income, animated at 5 frames per second for the counter but saved often.
+  let lastTick = performance.now();
+  setInterval(() => {
+    const now = performance.now();
+    const seconds = (now - lastTick) / 1000;
+    lastTick = now;
+    const earned = cps() * seconds;
+    if (earned > 0) {
+      state.cookies += earned;
+      state.total += earned;
+      render();
+    }
+  }, 200);
+  setInterval(save, 15000);
+  window.addEventListener("beforeunload", save);
+
+  load();
+  render();
+})();
+</script>
+</body>
+</html>
