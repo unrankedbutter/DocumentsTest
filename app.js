@@ -1934,7 +1934,7 @@
       const name = tab.type === "games" ? "Games" : (tab.title || ("Tab " + (index + 1)));
       return '<div class="tab-row' + (active ? " active" : "") + '" data-tab-id="' + escapeAttr(tab.id) + '">' +
         '<button class="tab-main" type="button" data-tab-select="' + escapeAttr(tab.id) + '" aria-current="' + (active ? "page" : "false") + '" title="' + escapeAttr(name) + '">' +
-        '<span class="mi tab-icon" aria-hidden="true">' + (tab.type === "games" ? "sports_videogame" : active ? "description" : "tab") + "</span>" +
+        '<span class="mi tab-icon" aria-hidden="true">' + (tab.type === "games" ? "" : active ? "description" : "tab") + "</span>" +
         '<span class="tab-name">' + escapeHTML(name) + "</span>" +
         "</button>" +
         '<button class="icon-btn small tab-more" type="button" data-tab-menu="' + escapeAttr(tab.id) + '" aria-label="Options for ' + escapeAttr(name) + '" data-tooltip="Tab options">' +
