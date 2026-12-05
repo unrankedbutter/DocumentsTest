@@ -1,0 +1,11 @@
+{
+  "id": "connect-four",
+  "name": "Connect Four",
+  "description": "Drop discs and line up four. Play solo against the computer or challenge a friend in Party Mode.",
+  "partyMode": true,
+  "maxPlayers": 2,
+  "players": "1\u20132",
+  "accent": "#d93025",
+  "icon": "Icon/icon.svg",
+  "entry": "Code/index.html"
+}
