@@ -48,7 +48,8 @@
     "poly-track",
     "snow-rider",
     "gun-spin",
-    "death-run-3d"
+    "death-run-3d",
+    "cookie-clicker"
   ];
   const IMAGE_EXTS = ["png", "jpg", "jpeg", "webp", "svg", "gif", "avif"];
 
