@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" role="img" aria-label="Cookie Clicker">
+  <defs>
+    <linearGradient id="ck" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#8d5a2b"/>
+      <stop offset="1" stop-color="#5b3415"/>
+    </linearGradient>
+  </defs>
+  <rect width="128" height="128" rx="28" fill="url(#ck)"/>
+  <circle cx="62" cy="64" r="38" fill="#e8b464"/>
+  <circle cx="62" cy="64" r="38" fill="none" stroke="#c98b3d" stroke-width="4"/>
+  <g fill="#6b3f1d">
+    <circle cx="48" cy="46" r="6"/><circle cx="76" cy="42" r="5"/><circle cx="84" cy="70" r="6"/>
+    <circle cx="58" cy="76" r="5"/><circle cx="44" cy="70" r="4"/><circle cx="70" cy="60" r="4"/>
+  </g>
+  <path d="M24 34c6-3 11-3 16 0" stroke="#b9d8ff" stroke-width="4" stroke-linecap="round" fill="none"/>
+  <path d="M96 92c5-2 9-2 13 0" stroke="#b9d8ff" stroke-width="4" stroke-linecap="round" fill="none"/>
+</svg>
