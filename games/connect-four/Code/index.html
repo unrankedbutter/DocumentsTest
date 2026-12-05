@@ -1,0 +1,333 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Connect Four</title>
+<link rel="stylesheet" href="../../shared/game.css">
+<style>
+  .board-shell { display: flex; flex-direction: column; align-items: center; gap: 10px; }
+  .column-buttons { display: grid; grid-template-columns: repeat(7, 1fr); gap: 10px; width: 100%; max-width: 588px; padding: 0 12px; }
+  .drop-btn {
+    appearance: none; border: 0; height: 30px; border-radius: 999px; background: #e8f0fe; color: #0b57d0;
+    cursor: pointer; font: inherit; font-size: 15px; font-weight: 800; line-height: 1; transition: background .12s ease, transform .12s ease;
+  }
+  .drop-btn:hover:not(:disabled) { background: #d3e3fd; transform: translateY(-1px); }
+  .drop-btn:disabled { opacity: .38; cursor: default; }
+  .board {
+    display: grid;
+    grid-template-columns: repeat(7, 1fr);
+    gap: 10px;
+    width: min(588px, 100%);
+    padding: 12px;
+    border-radius: 18px;
+    background: linear-gradient(180deg, #2f6fe0, #0b57d0);
+    box-shadow: inset 0 2px 4px rgba(0, 0, 0, .16), 0 8px 22px rgba(11, 87, 208, .20);
+  }
+  .cell {
+    aspect-ratio: 1;
+    border-radius: 50%;
+    background: #f8fafd;
+    box-shadow: inset 0 2px 4px rgba(0, 0, 0, .18);
+    position: relative;
+  }
+  .cell::after {
+    content: "";
+    position: absolute;
+    inset: 9%;
+    border-radius: 50%;
+    opacity: 0;
+    transform: scale(.6);
+    transition: opacity .16s ease, transform .16s ease;
+  }
+  .cell.red::after { background: radial-gradient(circle at 34% 28%, #ff8a80, #d93025 74%); opacity: 1; transform: scale(1); }
+  .cell.yellow::after { background: radial-gradient(circle at 34% 28%, #ffe180, #f2a600 74%); opacity: 1; transform: scale(1); }
+  .cell.win { box-shadow: 0 0 0 3px #ffffff, 0 0 0 7px rgba(255, 255, 255, .38); }
+  .you-are { display: flex; align-items: center; justify-content: center; gap: 8px; font-size: 13px; color: #5f6368; }
+  .disc-chip { display: inline-block; width: 12px; height: 12px; border-radius: 50%; background: #d93025; }
+  @media (max-width: 560px) {
+    .board { gap: 6px; padding: 8px; }
+    .column-buttons { gap: 6px; padding: 0 8px; }
+    .drop-btn { height: 24px; font-size: 13px; }
+  }
+</style>
+</head>
+<body>
+<div class="game-shell">
+  <div class="game-top">
+    <div class="game-heading">
+      <img src="../Icon/icon.svg" alt="">
+      <div>
+        <h1>Connect Four</h1>
+        <p>Drop a disc. Line up four. Win.</p>
+      </div>
+    </div>
+    <span class="game-badge" id="modeBadge"><span class="dot"></span>Solo</span>
+  </div>
+
+  <div class="game-card-surface">
+    <div class="game-status" id="status">Your turn — red</div>
+    <div class="board-shell">
+      <div class="column-buttons" id="columnButtons"></div>
+      <div class="board" id="board" role="grid" aria-label="Connect Four board"></div>
+      <div class="you-are" id="youAre" hidden></div>
+    </div>
+  </div>
+
+  <div class="game-scores" id="scores"></div>
+
+  <div class="game-actions">
+    <button class="game-btn primary" id="newRound" type="button">New round</button>
+    <button class="game-btn tonal" id="resetScore" type="button">Reset score</button>
+  </div>
+  <p class="game-help">In Party Mode the board stays in sync for both players. Only the player whose turn it is can drop a disc.</p>
+</div>
+
+<script src="../../shared/party.js"></script>
+<script>
+(() => {
+  "use strict";
+
+  const ROWS = 6;
+  const COLS = 7;
+  const boardEl = document.getElementById("board");
+  const columnButtons = document.getElementById("columnButtons");
+  const statusEl = document.getElementById("status");
+  const scoresEl = document.getElementById("scores");
+  const modeBadge = document.getElementById("modeBadge");
+  const youAreEl = document.getElementById("youAre");
+  const newRoundBtn = document.getElementById("newRound");
+  const resetScoreBtn = document.getElementById("resetScore");
+
+  let state = freshState(false);
+  let aiBusy = false;
+
+  function emptyBoard() {
+    return Array.from({ length: ROWS }, () => Array(COLS).fill(-1));
+  }
+
+  function freshState(keepScores) {
+    return {
+      board: emptyBoard(),
+      turn: 0,
+      winner: null,
+      winningCells: [],
+      scores: keepScores && state ? { ...state.scores } : { 0: 0, 1: 0 },
+      round: 1
+    };
+  }
+
+  function normalizeState(raw) {
+    const next = raw && typeof raw === "object" ? raw : {};
+    const board = emptyBoard();
+    if (Array.isArray(next.board)) {
+      for (let r = 0; r < ROWS; r++) {
+        if (!Array.isArray(next.board[r])) continue;
+        for (let c = 0; c < COLS; c++) {
+          const v = next.board[r][c];
+          board[r][c] = v === 0 || v === 1 ? v : -1;
+        }
+      }
+    }
+    return {
+      board,
+      turn: next.turn === 1 ? 1 : 0,
+      winner: next.winner === "draw" ? "draw" : (next.winner === 0 || next.winner === 1 ? next.winner : null),
+      winningCells: Array.isArray(next.winningCells) ? next.winningCells.slice(0, 4) : [],
+      scores: next.scores && typeof next.scores === "object" ? { 0: Number(next.scores[0]) || 0, 1: Number(next.scores[1]) || 0 } : { 0: 0, 1: 0 },
+      round: Math.max(1, Number(next.round) || 1)
+    };
+  }
+
+  function isParty() { return Boolean(DocsParty.isParty); }
+  function myIndex() { return isParty() ? DocsParty.playerIndex : 0; }
+  function isMyTurn() { return state.winner === null && state.turn === myIndex(); }
+
+  function landingRow(board, col) {
+    for (let r = ROWS - 1; r >= 0; r--) if (board[r][col] === -1) return r;
+    return -1;
+  }
+
+  function findWin(board) {
+    const directions = [[0, 1], [1, 0], [1, 1], [1, -1]];
+    for (let r = 0; r < ROWS; r++) {
+      for (let c = 0; c < COLS; c++) {
+        const player = board[r][c];
+        if (player === -1) continue;
+        for (const [dr, dc] of directions) {
+          const cells = [[r, c]];
+          for (let step = 1; step < 4; step++) {
+            const rr = r + dr * step;
+            const cc = c + dc * step;
+            if (rr < 0 || rr >= ROWS || cc < 0 || cc >= COLS || board[rr][cc] !== player) break;
+            cells.push([rr, cc]);
+          }
+          if (cells.length === 4) return { player, cells };
+        }
+      }
+    }
+    if (board.every((row) => row.every((v) => v !== -1))) return { player: "draw", cells: [] };
+    return null;
+  }
+
+  function commit(next, broadcast) {
+    state = normalizeState(next);
+    render();
+    if (broadcast && isParty()) DocsParty.sendState(state, state.scores);
+  }
+
+  function drop(col) {
+    if (state.winner !== null || !isMyTurn()) return false;
+    const row = landingRow(state.board, col);
+    if (row < 0) return false;
+    const next = { ...state, board: state.board.map((r) => r.slice()) };
+    next.board[row][col] = state.turn;
+    const win = findWin(next.board);
+    if (win) {
+      next.winner = win.player;
+      next.winningCells = win.cells.map(([r, c]) => r * COLS + c);
+      if (win.player !== "draw") next.scores = { ...state.scores, [win.player]: (state.scores[win.player] || 0) + 1 };
+    } else {
+      next.turn = state.turn === 0 ? 1 : 0;
+    }
+    commit(next, true);
+    return true;
+  }
+
+  function dropWithPlayer(board, col, player) {
+    const row = landingRow(board, col);
+    if (row < 0) return null;
+    const copy = board.map((r) => r.slice());
+    copy[row][col] = player;
+    return copy;
+  }
+
+  function aiMove() {
+    if (isParty() || state.winner !== null || state.turn !== 1 || aiBusy) return;
+    aiBusy = true;
+    setTimeout(() => {
+      aiBusy = false;
+      const valid = [];
+      for (let c = 0; c < COLS; c++) if (landingRow(state.board, c) >= 0) valid.push(c);
+      if (!valid.length) return;
+      let choice = -1;
+      for (const c of valid) {
+        const test = dropWithPlayer(state.board, c, 1);
+        if (test && findWin(test)?.player === 1) { choice = c; break; }
+      }
+      if (choice < 0) {
+        for (const c of valid) {
+          const test = dropWithPlayer(state.board, c, 0);
+          if (test && findWin(test)?.player === 0) { choice = c; break; }
+        }
+      }
+      if (choice < 0) {
+        const preferred = [3, 2, 4, 1, 5, 0, 6];
+        choice = preferred.find((c) => valid.includes(c));
+      }
+      const row = landingRow(state.board, choice);
+      const next = { ...state, board: state.board.map((r) => r.slice()) };
+      next.board[row][choice] = 1;
+      const win = findWin(next.board);
+      if (win) {
+        next.winner = win.player;
+        next.winningCells = win.cells.map(([r, c]) => r * COLS + c);
+        if (win.player !== "draw") next.scores = { ...state.scores, 1: (state.scores[1] || 0) + 1 };
+      } else {
+        next.turn = 0;
+      }
+      commit(next, true);
+    }, 380);
+  }
+
+  function render() {
+    boardEl.innerHTML = "";
+    const winning = new Set(state.winningCells || []);
+    for (let r = 0; r < ROWS; r++) {
+      for (let c = 0; c < COLS; c++) {
+        const value = state.board[r][c];
+        const cell = document.createElement("div");
+        cell.className = "cell" + (value === 0 ? " red" : value === 1 ? " yellow" : "") + (winning.has(r * COLS + c) ? " win" : "");
+        cell.setAttribute("role", "gridcell");
+        cell.setAttribute("aria-label", "Row " + (r + 1) + ", column " + (c + 1) + (value === 0 ? ", red" : value === 1 ? ", yellow" : ", empty"));
+        boardEl.appendChild(cell);
+      }
+    }
+
+    columnButtons.innerHTML = "";
+    for (let c = 0; c < COLS; c++) {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "drop-btn";
+      button.textContent = "↓";
+      button.setAttribute("aria-label", "Drop in column " + (c + 1));
+      button.disabled = state.winner !== null || !isMyTurn() || landingRow(state.board, c) < 0;
+      button.addEventListener("click", () => drop(c));
+      columnButtons.appendChild(button);
+    }
+
+    const party = isParty();
+    modeBadge.innerHTML = party ? '<span class="dot"></span>Party Mode' : '<span class="dot"></span>Solo vs computer';
+
+    if (party) {
+      youAreEl.hidden = false;
+      const color = myIndex() === 0 ? "#d93025" : "#f2a600";
+      const label = myIndex() === 0 ? "red" : "yellow";
+      youAreEl.innerHTML = 'You are <span class="disc-chip" style="background:' + color + '"></span> <strong>' + label + "</strong>";
+    } else {
+      youAreEl.hidden = true;
+    }
+
+    if (state.winner === "draw") {
+      statusEl.textContent = "It's a draw. Start a new round?";
+    } else if (state.winner === 0 || state.winner === 1) {
+      const name = party ? DocsParty.playerName(state.winner) : (state.winner === 0 ? "You win!" : "Computer wins");
+      statusEl.textContent = party ? name + " wins the round!" : name;
+    } else if (party) {
+      statusEl.textContent = isMyTurn() ? "Your turn — " + (myIndex() === 0 ? "red" : "yellow") : DocsParty.playerName(state.turn) + "'s turn — " + (state.turn === 0 ? "red" : "yellow");
+    } else {
+      statusEl.textContent = state.turn === 0 ? "Your turn — red" : "Computer is thinking…";
+    }
+
+    scoresEl.innerHTML = party
+      ? '<span>Score</span><span class="score"><strong>Red</strong> ' + DocsParty.playerName(0) + ' · ' + (state.scores[0] || 0) + '</span><span class="score"><strong>Yellow</strong> ' + DocsParty.playerName(1) + ' · ' + (state.scores[1] || 0) + '</span>'
+      : '<span>Score</span><span class="score"><strong>You</strong> ' + (state.scores[0] || 0) + '</span><span class="score"><strong>Computer</strong> ' + (state.scores[1] || 0) + '</span>';
+
+    newRoundBtn.textContent = state.winner !== null ? "Next round" : "Restart round";
+    newRoundBtn.disabled = party && !DocsParty.isHost && state.winner === null;
+  }
+
+  function newRound() {
+    if (isParty() && !DocsParty.isHost && state.winner === null) return;
+    const next = freshState(true);
+    next.round = state.round + 1;
+    next.turn = state.round % 2 === 0 ? 0 : 1;
+    if (!isParty()) next.turn = 0;
+    commit(next, true);
+  }
+
+  newRoundBtn.addEventListener("click", newRound);
+  resetScoreBtn.addEventListener("click", () => commit({ ...state, scores: { 0: 0, 1: 0 } }, true));
+
+  DocsParty.on((detail) => {
+    if (detail.state) {
+      state = normalizeState(detail.state);
+      render();
+      return;
+    }
+    if (detail.reason === "end") {
+      render();
+      return;
+    }
+    if (detail.reason === "context" && detail.isParty && detail.isHost) {
+      DocsParty.sendState(state, state.scores);
+    }
+    render();
+  });
+  DocsParty.init();
+
+  render();
+})();
+</script>
+</body>
+</html>
