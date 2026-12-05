@@ -43,7 +43,7 @@
 
   const DEFAULT_MARGINS = { top: 96, right: 96, bottom: 96, left: 96 };
 
-  const KNOWN_GAME_FOLDERS = [
+  const FALLBACK_GAME_FOLDERS = [
     "drive-mad",
     "poly-track",
     "snow-rider",
@@ -61,11 +61,12 @@
       .replace(/\b3d\b/gi, "3D");
   }
 
-  function makeGameRecord(slug, iconFile, entryFile) {
+  function makeGameRecord(slug, iconFile, entryFile, partyGameIds = new Set()) {
     const cleanSlug = String(slug || "").replace(/^games\//i, "").replace(/\/+$/, "").trim();
     const folder = "games/" + cleanSlug;
     const entry = folder + "/" + String(entryFile || "index.html").replace(/^\/+/, "");
     const icon = iconFile ? (folder + "/" + String(iconFile).replace(/^\/+/, "")) : (folder + "/icon.png");
+    const partyMode = partyGameIds.has(cleanSlug.toLowerCase());
     return {
       id: cleanSlug,
       slug: cleanSlug,
@@ -74,14 +75,14 @@
       folder,
       entry,
       icon,
-      partyMode: false,
-      maxPlayers: 1,
-      players: "1",
+      partyMode,
+      maxPlayers: partyMode ? 2 : 1,
+      players: partyMode ? "2" : "1",
       accent: "#0b57d0"
     };
   }
 
-  let GAMES = KNOWN_GAME_FOLDERS.map((slug) => makeGameRecord(slug, "", "index.html"));
+  let GAMES = FALLBACK_GAME_FOLDERS.map((slug) => makeGameRecord(slug, "", "index.html"));
 
   function gameById(id) {
     return GAMES.find((game) => game.id === id) || null;
@@ -91,7 +92,7 @@
     return game && game.icon ? game.icon : "";
   }
 
-  async function scanSingleGameFolder(slug) {
+  async function scanSingleGameFolder(slug, partyGameIds) {
     const folder = "games/" + slug;
     try {
       const res = await fetch(folder + "/", { cache: "no-cache" });
@@ -105,21 +106,48 @@
           .filter(Boolean);
         const htmlFile = names.find((n) => /\.html?$/i.test(n) && !/^readme/i.test(n)) || "index.html";
         const imgFile = names.find((n) => new RegExp("\\.(?:" + IMAGE_EXTS.join("|") + ")$", "i").test(n)) || "";
-        return makeGameRecord(slug, imgFile, htmlFile);
+        return makeGameRecord(slug, imgFile, htmlFile, partyGameIds);
       }
     } catch (e) {
       // Fallback when folder listing isn't available
     }
-    return makeGameRecord(slug, "", "index.html");
+    return makeGameRecord(slug, "", "index.html", partyGameIds);
   }
 
   async function discoverGameFolders() {
-    const slugs = new Map(KNOWN_GAME_FOLDERS.map((slug) => [slug.toLowerCase(), slug]));
+    const slugs = new Map(FALLBACK_GAME_FOLDERS.map((slug) => [slug.toLowerCase(), slug]));
+    const partyGameIds = new Set();
     try {
+      const manifestUrl = new URL("games/games.json", window.location.href);
+      const manifestResponse = await fetch(manifestUrl.href, { cache: "no-cache" });
+      if (manifestResponse.ok) {
+        const manifest = await manifestResponse.json();
+        if (!manifest || !Array.isArray(manifest.games) || !Array.isArray(manifest.partyGames)) {
+          throw new Error("games/games.json must define games and partyGames arrays.");
+        }
+
+        slugs.clear();
+        const addIds = (ids, isPartyGame) => {
+          for (const rawId of ids) {
+            if (typeof rawId !== "string" || !/^[a-z0-9][a-z0-9_-]*$/i.test(rawId)) {
+              console.warn("Ignoring invalid game id in games/games.json:", rawId);
+              continue;
+            }
+            const id = rawId.trim();
+            slugs.set(id.toLowerCase(), id);
+            if (isPartyGame) partyGameIds.add(id.toLowerCase());
+          }
+        };
+        addIds(manifest.games, false);
+        addIds(manifest.partyGames, true);
+      } else {
+        console.warn("Could not load games/games.json; using the built-in game list.");
+      }
+
       const gamesUrl = new URL("games/", window.location.href);
-      const res = await fetch(gamesUrl.href, { cache: "no-cache" });
-      if (res.ok) {
-        const html = await res.text();
+      const folderResponse = await fetch(gamesUrl.href, { cache: "no-cache" });
+      if (folderResponse.ok) {
+        const html = await folderResponse.text();
         const hrefs = Array.from(html.matchAll(/href=["']([^"'?#]+)["']/gi));
         for (const match of hrefs) {
           let target;
@@ -136,21 +164,21 @@
         }
       }
     } catch (e) {
-      // Ignore when server does not list games/
+      console.warn("Could not load the game library configuration; using available games.", e);
     }
-    return Array.from(slugs.values());
+    return { slugs: Array.from(slugs.values()), partyGameIds };
   }
 
   async function refreshGameRegistry() {
     try {
-      const slugs = await discoverGameFolders();
-      const loaded = await Promise.all(slugs.map((slug) => scanSingleGameFolder(slug)));
+      const { slugs, partyGameIds } = await discoverGameFolders();
+      const loaded = await Promise.all(slugs.map((slug) => scanSingleGameFolder(slug, partyGameIds)));
       if (loaded.length) {
         GAMES = loaded;
         if (getActiveTab() && getActiveTab().type === "games") renderGamesGrid();
       }
     } catch (error) {
-      // Keep existing GAMES list
+      console.error("Could not refresh the game library.", error);
     }
   }
 
