@@ -2,7 +2,7 @@
   "id": "tic-tac-toe",
   "name": "Tic-Tac-Toe",
   "description": "Classic three in a row. Play solo against the computer or with a friend in Party Mode.",
-  "partyMode": true,
+  "partyMode": false,
   "maxPlayers": 2,
   "players": "1–2",
   "accent": "#0b57d0",
