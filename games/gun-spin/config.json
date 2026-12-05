@@ -6,6 +6,6 @@
   "maxPlayers": 1,
   "players": "1",
   "accent": "#f57c00",
-  "icon": "Icon/icon.svg",
+  "icon": "Icon/icon.jpg",
   "entry": "Code/index.html"
 }
