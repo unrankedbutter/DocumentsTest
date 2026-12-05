@@ -43,7 +43,13 @@
 
   const DEFAULT_MARGINS = { top: 96, right: 96, bottom: 96, left: 96 };
 
-  const KNOWN_GAME_FOLDERS = ["drive-mad", "poly-track", "snow-rider", "gun-spin"];
+ const KNOWN_GAME_FOLDERS = [
+  "drive-mad",
+  "poly-track",
+  "snow-rider",
+  "gun-spin",
+  "death-run-3d"
+];
   const IMAGE_EXTS = ["png", "jpg", "jpeg", "webp", "svg", "gif", "avif"];
 
   function titleFromFolder(slug) {
