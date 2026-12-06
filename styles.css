@@ -5523,6 +5523,8 @@ html.hub-grid-static .app-hub-view::before { animation: none; }
 .vault-entry-website { display: block; margin-top: 3px; color: #70757a; font-size: 11px; overflow-wrap: anywhere; }
 .vault-entry-controls { display: flex; gap: 2px; }
 .vault-entry-username, .vault-entry-notes { margin: 10px 0 0; color: #5f6368; font-size: 12px; overflow-wrap: anywhere; }
+.vault-account-password-form { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: 8px; margin-top: 12px; }
+.vault-account-password-form .hub-button { min-height: 36px; }
 .vault-password-row { display: flex; gap: 8px; margin-top: 12px; }
 .vault-password-value { flex: 1; min-width: 0; height: 36px; box-sizing: border-box; padding: 0 10px; border: 1px solid #dadce0; border-radius: 8px; font: inherit; font-size: 13px; }
 .auth-welcome-toast {
@@ -5572,6 +5574,7 @@ html.hub-grid-static .app-hub-view::before { animation: none; }
   .friend-row-copy { padding-top: 4px; }
   .friend-row-actions { width: 100%; justify-content: flex-end; }
   .vault-form-grid { grid-template-columns: 1fr; }
+  .vault-account-password-form { grid-template-columns: 1fr; }
   .vault-field.wide { grid-column: auto; }
   .auth-welcome-toast { right: 12px; bottom: 12px; }
 }

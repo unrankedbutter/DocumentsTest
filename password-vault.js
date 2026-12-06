@@ -9,6 +9,8 @@
   let vaultKey = null;
   let vaultSalt = null;
   let entries = [];
+  let pendingAccountPassword = null;
+  let pendingAccountPasswordTimer = 0;
   let saveChain = Promise.resolve();
   const boundContainers = new WeakSet();
 
@@ -138,20 +140,74 @@
     if (!Array.isArray(decoded)) throw new Error("The vault contents are not valid.");
     entries = decoded.filter((entry) => entry && typeof entry === "object").map((entry) => ({
       id: String(entry.id || ""),
+      kind: String(entry.kind || ""),
       title: String(entry.title || "Password"),
       username: String(entry.username || ""),
       password: String(entry.password || ""),
       website: String(entry.website || ""),
       notes: String(entry.notes || "")
     })).filter((entry) => entry.id);
+    if (!entries.some((entry) => entry.kind === "account-password")) {
+      entries.unshift(createAccountPasswordEntry());
+    }
     vaultSalt = salt;
     vaultKey = key;
+    await saveVault();
+  }
+
+  function createAccountPasswordEntry(password = "") {
+    const user = currentUser();
+    const profile = window.PaperDocsAuth && window.PaperDocsAuth.profile;
+    const metadata = user && user.user_metadata && typeof user.user_metadata === "object" ? user.user_metadata : {};
+    return {
+      id: "vault-account-password",
+      kind: "account-password",
+      title: "Account Password",
+      username: String(profile && profile.username || metadata.username || "").slice(0, 240),
+      password,
+      website: "",
+      notes: ""
+    };
+  }
+
+  function clearPendingAccountPassword() {
+    clearTimeout(pendingAccountPasswordTimer);
+    pendingAccountPasswordTimer = 0;
+    pendingAccountPassword = null;
+  }
+
+  async function savePendingAccountPassword() {
+    if (!pendingAccountPassword || !vaultKey || pendingAccountPassword.userId !== activeUserId) return null;
+    const previousEntries = entries.map((entry) => ({ ...entry }));
+    let accountEntry = entries.find((entry) => entry.kind === "account-password");
+    if (!accountEntry) {
+      accountEntry = createAccountPasswordEntry();
+      entries.unshift(accountEntry);
+    }
+    accountEntry.username = pendingAccountPassword.username || accountEntry.username;
+    accountEntry.password = pendingAccountPassword.password;
+    try {
+      await saveVault();
+      clearPendingAccountPassword();
+      return { saved: true };
+    } catch (error) {
+      entries = previousEntries;
+      return { saved: false, error: error.message || "Could not save your account password." };
+    }
+  }
+
+  function showAccountPasswordResult(result) {
+    if (!result || !activeContainer) return;
+    renderVault(activeContainer);
+    showMessage(result.saved
+      ? "Your Docs account password was saved in the encrypted vault."
+      : result.error, !result.saved);
   }
 
   async function createVault(passphrase) {
     vaultSalt = randomBytes(16);
     vaultKey = await deriveKey(passphrase, vaultSalt);
-    entries = [];
+    entries = [createAccountPasswordEntry()];
     await saveVault();
   }
 
@@ -163,7 +219,7 @@
     copy.append(
       create("p", "hub-eyebrow", "LOCAL & ENCRYPTED"),
       create("h1", "", "Passwords"),
-      create("p", "", "A private vault for passwords you choose to save.")
+      create("p", "", "A private vault for passwords you choose to save, including your Docs account password.")
     );
     header.append(icon, copy);
     shell.append(header);
@@ -228,7 +284,9 @@
         else await createVault(value);
         passphrase.value = "";
         if (confirmation) confirmation.value = "";
+        const accountPasswordResult = await savePendingAccountPassword();
         renderVault(activeContainer);
+        showAccountPasswordResult(accountPasswordResult);
       } catch (error) {
         message.textContent = error.message || "The vault could not be opened.";
         message.classList.add("is-error");
@@ -248,6 +306,7 @@
     top.append(title);
     const controls = create("div", "vault-entry-controls");
     controls.append(
+      actionButton("", "edit", "rename", "hub-icon-button"),
       actionButton("", "arrow_upward", "move-up", "hub-icon-button"),
       actionButton("", "arrow_downward", "move-down", "hub-icon-button"),
       actionButton("", "delete", "delete", "hub-icon-button danger")
@@ -255,6 +314,7 @@
     controls.querySelectorAll("button").forEach((button) => {
       button.dataset.entryId = entry.id;
       const label = button.dataset.vaultAction === "delete" ? "Delete " + entry.title
+        : button.dataset.vaultAction === "rename" ? "Rename " + entry.title
         : button.dataset.vaultAction === "move-up" ? "Move " + entry.title + " up"
           : "Move " + entry.title + " down";
       button.setAttribute("aria-label", label);
@@ -286,6 +346,39 @@
     });
     passwordRow.append(password, reveal);
     card.append(passwordRow);
+    if (entry.kind === "account-password" && !entry.password) {
+      const accountPasswordForm = create("form", "vault-account-password-form");
+      accountPasswordForm.noValidate = true;
+      const accountPasswordField = create("div", "vault-field");
+      const accountPassword = create("input");
+      accountPassword.type = "password";
+      accountPassword.autocomplete = "new-password";
+      accountPassword.placeholder = "Enter your Docs account password";
+      accountPassword.setAttribute("aria-label", "Docs account password");
+      accountPassword.required = true;
+      const saveAccountPassword = create("button", "hub-button", "Save password");
+      saveAccountPassword.type = "submit";
+      accountPasswordField.append(accountPassword);
+      accountPasswordForm.append(accountPasswordField, saveAccountPassword);
+      accountPasswordForm.addEventListener("submit", async (event) => {
+        event.preventDefault();
+        if (!accountPassword.value) return;
+        const oldPassword = entry.password;
+        entry.password = accountPassword.value;
+        saveAccountPassword.disabled = true;
+        try {
+          await saveVault();
+          renderVault(activeContainer);
+          showMessage("Your Docs account password was saved in the encrypted vault.");
+        } catch (error) {
+          entry.password = oldPassword;
+          showMessage(error.message || "Could not save your account password.", true);
+          saveAccountPassword.disabled = false;
+        }
+      });
+      card.append(accountPasswordForm);
+      card.append(create("p", "vault-entry-notes", "A successful sign-in can fill this entry automatically."));
+    }
     if (entry.notes) card.append(create("p", "vault-entry-notes", entry.notes));
     return card;
   }
@@ -357,6 +450,7 @@
       saveButton.textContent = "Saving…";
       entries.push({
         id: "vault-" + crypto.randomUUID(),
+        kind: "",
         title: titleValue.slice(0, 100),
         username: String(formData.get("username") || "").trim().slice(0, 240),
         password: passwordValue,
@@ -400,6 +494,24 @@
         entries.splice(index, 0, removed);
         showMessage(error.message || "Could not delete this password.", true);
       }
+    } else if (action === "rename") {
+      const previousTitle = entries[index].title;
+      const nextTitle = window.prompt("Name this password:", previousTitle);
+      if (nextTitle === null) return true;
+      const cleanTitle = nextTitle.trim().slice(0, 100);
+      if (!cleanTitle) {
+        showMessage("Enter a name for this password.", true);
+        return true;
+      }
+      entries[index].title = cleanTitle;
+      try {
+        await saveVault();
+        renderVault(activeContainer);
+        showMessage("Password name updated.");
+      } catch (error) {
+        entries[index].title = previousTitle;
+        showMessage(error.message || "Could not rename this password.", true);
+      }
     } else if (action === "move-up" || action === "move-down") {
       const target = action === "move-up" ? index - 1 : index + 1;
       if (target < 0 || target >= entries.length) return true;
@@ -422,6 +534,7 @@
     const userId = user && user.id || "";
     if (userId !== activeUserId) {
       activeUserId = userId;
+      if (pendingAccountPassword && pendingAccountPassword.userId !== userId) clearPendingAccountPassword();
       vaultKey = null;
       vaultSalt = null;
       entries = [];
@@ -432,7 +545,7 @@
     renderHeader(shell);
     if (!user) {
       const signIn = create("section", "hub-card hub-signin-card");
-      signIn.append(create("h2", "", "Sign in to open your vault"), create("p", "hub-description", "Your encrypted vault is stored on this device and associated with your account. The Docs sign-in password itself is never available to this app."));
+      signIn.append(create("h2", "", "Sign in to open your vault"), create("p", "hub-description", "Your vault is encrypted on this device and associated with your account. After you sign in, your Docs password can be saved here using your separate vault passphrase."));
       const action = actionButton("Sign in", "login", "signin", "hub-button primary");
       action.addEventListener("click", () => window.PaperDocsAuth && window.PaperDocsAuth.open());
       signIn.append(action);
@@ -459,7 +572,7 @@
     }
     if (!vaultKey) renderGate(shell, Boolean(envelope));
     else renderUnlocked(shell);
-    const privacy = create("p", "hub-footnote", "This vault uses AES-GCM encryption in your browser. The separate passphrase is never stored or synced; if you lose it, the encrypted entries cannot be recovered. Do not save your Docs account password here.");
+    const privacy = create("p", "hub-footnote", "This vault uses AES-GCM encryption in your browser. After sign-in, your Docs password is saved here encrypted when the vault is unlocked. If it is locked, the password stays in memory for up to five minutes; it is never synced. The separate vault passphrase is never stored. If you lose it, the encrypted entries cannot be recovered.");
     shell.append(privacy);
     container.append(shell);
     if (!boundContainers.has(container)) {
@@ -471,6 +584,7 @@
           vaultKey = null;
           vaultSalt = null;
           entries = [];
+          clearPendingAccountPassword();
           renderVault(container);
           return;
         }
@@ -486,6 +600,9 @@
   window.addEventListener("paperdocs:auth", () => {
     const user = currentUser();
     if (!user || user.id !== activeUserId) {
+      if (!user || (pendingAccountPassword && pendingAccountPassword.userId !== user.id)) {
+        clearPendingAccountPassword();
+      }
       activeUserId = user && user.id || "";
       vaultKey = null;
       vaultSalt = null;
@@ -496,5 +613,22 @@
     }
   });
 
-  window.PaperDocsVault = { render: renderVault };
+  window.PaperDocsVault = {
+    render: renderVault,
+    captureAccountPassword(username, password) {
+      const user = currentUser();
+      if (!user || !password) return false;
+      pendingAccountPassword = {
+        userId: user.id,
+        username: String(username || "").trim().slice(0, 240),
+        password: String(password)
+      };
+      clearTimeout(pendingAccountPasswordTimer);
+      pendingAccountPasswordTimer = setTimeout(clearPendingAccountPassword, 5 * 60 * 1000);
+      if (vaultKey && activeUserId === user.id) {
+        savePendingAccountPassword().then(showAccountPasswordResult);
+      }
+      return true;
+    }
+  };
 })();

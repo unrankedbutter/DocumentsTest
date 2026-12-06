@@ -305,7 +305,7 @@
     settingHeading(privacyCard, "PRIVACY & STORAGE", "Where your data lives", "");
     privacyCard.append(
       node("p", "hub-description", "Documents, favorites, and recently played games are saved in this browser. Shared rooms use the configured Supabase project."),
-      node("p", "hub-description", "The password vault is encrypted on this device with a separate passphrase. It does not contain your account password or sync.")
+      node("p", "hub-description", "The password vault is encrypted on this device with a separate passphrase. Your account password can be saved there, but it never syncs.")
     );
 
     grid.append(appearance, gameCard, accountCard, privacyCard);

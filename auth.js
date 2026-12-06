@@ -668,6 +668,7 @@
           if (result.error) throw result.error;
           if (result.data && result.data.session) {
             await establishSession(result.data.session, { prompt: true });
+            if (window.PaperDocsVault) window.PaperDocsVault.captureAccountPassword(name, password.value);
           } else {
             setMessage(message, "Supabase is requiring email confirmation. Turn off Confirm email in Authentication → Providers → Email so display-name accounts can sign in.", true);
           }
@@ -677,6 +678,7 @@
           const result = await client.auth.signInWithPassword(credentials);
           if (result.error) throw result.error;
           await establishSession(result.data && result.data.session, { prompt: true });
+          if (window.PaperDocsVault) window.PaperDocsVault.captureAccountPassword(name, password.value);
           password.value = "";
           showWelcomeToast();
         }
