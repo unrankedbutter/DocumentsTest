@@ -5520,9 +5520,8 @@ html.hub-grid-static .app-hub-view::before { animation: none; }
 .vault-entry { padding: 15px; border: 1px solid #e8eaed; border-radius: 12px; }
 .vault-entry-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .vault-entry-title h3 { margin: 0; color: #202124; font-size: 14px; }
-.vault-entry-website { display: block; margin-top: 3px; color: #70757a; font-size: 11px; overflow-wrap: anywhere; }
 .vault-entry-controls { display: flex; gap: 2px; }
-.vault-entry-username, .vault-entry-notes { margin: 10px 0 0; color: #5f6368; font-size: 12px; overflow-wrap: anywhere; }
+.vault-entry-username, .vault-entry-helper { margin: 10px 0 0; color: #5f6368; font-size: 12px; overflow-wrap: anywhere; }
 .vault-account-password-form { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: 8px; margin-top: 12px; }
 .vault-account-password-form .hub-button { min-height: 36px; }
 .vault-password-row { display: flex; gap: 8px; margin-top: 12px; }

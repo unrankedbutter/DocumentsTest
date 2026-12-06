@@ -227,14 +227,14 @@
 
   function renderGate(shell, hasVault) {
     const card = create("section", "hub-card vault-gate");
-    const title = hasVault ? "Unlock your vault" : "Create your private vault";
+    const title = hasVault ? "Open your password vault" : "Create your password vault";
     const description = hasVault
-      ? "Enter the separate passphrase you chose for this vault."
-      : "Choose a separate passphrase of at least 8 characters. It is never sent to a server.";
+      ? "Enter your vault passphrase to unlock and view your saved passwords. This is separate from your Docs account password."
+      : "Create a separate passphrase that you will use to unlock and view your saved passwords. Use at least 8 characters.";
     card.append(create("h2", "", title), create("p", "hub-description", description));
     const form = create("form", "vault-gate-form");
     form.noValidate = true;
-    const passLabel = create("label", "", hasVault ? "Vault passphrase" : "New vault passphrase");
+    const passLabel = create("label", "", hasVault ? "Vault passphrase" : "Create vault passphrase");
     passLabel.htmlFor = "vaultPassphrase";
     const passphrase = create("input");
     passphrase.id = "vaultPassphrase";
@@ -242,11 +242,11 @@
     passphrase.autocomplete = hasVault ? "current-password" : "new-password";
     passphrase.required = true;
     passphrase.minLength = 8;
-    passphrase.placeholder = "At least 8 characters";
+    passphrase.placeholder = hasVault ? "Enter your vault passphrase" : "At least 8 characters";
     form.append(passLabel, passphrase);
     let confirmation = null;
     if (!hasVault) {
-      const confirmLabel = create("label", "", "Confirm passphrase");
+      const confirmLabel = create("label", "", "Confirm vault passphrase");
       confirmLabel.htmlFor = "vaultPassphraseConfirm";
       confirmation = create("input");
       confirmation.id = "vaultPassphraseConfirm";
@@ -254,14 +254,14 @@
       confirmation.autocomplete = "new-password";
       confirmation.required = true;
       confirmation.minLength = 8;
-      confirmation.placeholder = "Enter it again";
+      confirmation.placeholder = "Enter the vault passphrase again";
       form.append(confirmLabel, confirmation);
     }
     const message = create("p", "hub-status");
     message.id = "vaultStatus";
     message.setAttribute("role", "status");
     message.setAttribute("aria-live", "polite");
-    const submit = create("button", "hub-button primary", hasVault ? "Unlock vault" : "Create vault");
+    const submit = create("button", "hub-button primary", hasVault ? "Unlock and show passwords" : "Create vault");
     submit.type = "submit";
     form.append(message, submit);
     form.addEventListener("submit", async (event) => {
@@ -278,7 +278,7 @@
         return;
       }
       submit.disabled = true;
-      submit.textContent = hasVault ? "Unlocking…" : "Creating…";
+      submit.textContent = hasVault ? "Unlocking passwords…" : "Creating vault…";
       try {
         if (hasVault) await unlock(value);
         else await createVault(value);
@@ -291,7 +291,7 @@
         message.textContent = error.message || "The vault could not be opened.";
         message.classList.add("is-error");
         submit.disabled = false;
-        submit.textContent = hasVault ? "Unlock vault" : "Create vault";
+        submit.textContent = hasVault ? "Unlock and show passwords" : "Create vault";
       }
     });
     card.append(form);
@@ -302,7 +302,7 @@
     const card = create("article", "vault-entry");
     const top = create("div", "vault-entry-heading");
     const title = create("div", "vault-entry-title");
-    title.append(create("h3", "", entry.title), create("span", "vault-entry-website", entry.website));
+    title.append(create("h3", "", entry.title));
     top.append(title);
     const controls = create("div", "vault-entry-controls");
     controls.append(
@@ -377,9 +377,8 @@
         }
       });
       card.append(accountPasswordForm);
-      card.append(create("p", "vault-entry-notes", "A successful sign-in can fill this entry automatically."));
+      card.append(create("p", "vault-entry-helper", "A successful sign-in can fill this entry automatically."));
     }
-    if (entry.notes) card.append(create("p", "vault-entry-notes", entry.notes));
     return card;
   }
 
@@ -398,8 +397,7 @@
     [
       ["title", "Name", "e.g. Email account", true],
       ["username", "Username or email", "Optional", false],
-      ["password", "Password", "Enter a password", true],
-      ["website", "Website", "Optional", false]
+      ["password", "Password", "Enter a password", true]
     ].forEach(([name, label, placeholder, required]) => {
       const wrapper = create("div", "vault-field" + (name === "password" ? " wide" : ""));
       const fieldLabel = create("label", "", label);
@@ -415,17 +413,6 @@
       wrapper.append(fieldLabel, input);
       fields.append(wrapper);
     });
-    const notesWrap = create("div", "vault-field wide");
-    const notesLabel = create("label", "", "Notes");
-    const notes = create("textarea");
-    notes.name = "notes";
-    notes.rows = 2;
-    notes.maxLength = 1200;
-    notes.placeholder = "Optional note";
-    notesLabel.htmlFor = "vaultAddNotes";
-    notes.id = "vaultAddNotes";
-    notesWrap.append(notesLabel, notes);
-    fields.append(notesWrap);
     const saveButton = create("button", "hub-button primary", "Save password");
     saveButton.type = "submit";
     const status = create("p", "hub-status");
@@ -454,8 +441,8 @@
         title: titleValue.slice(0, 100),
         username: String(formData.get("username") || "").trim().slice(0, 240),
         password: passwordValue,
-        website: String(formData.get("website") || "").trim().slice(0, 500),
-        notes: String(formData.get("notes") || "").trim().slice(0, 1200)
+        website: "",
+        notes: ""
       });
       try {
         await saveVault();
