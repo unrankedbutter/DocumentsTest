@@ -5448,16 +5448,6 @@ html.hub-grid-static .app.games-view #page { animation: none; }
 .linkgen-field { display: grid; gap: 7px; margin-top: 20px; }
 .linkgen-field label { color: #3c4043; font-size: 13px; font-weight: 600; }
 .linkgen-field select { width: 100%; min-height: 42px; }
-.linkgen-expiry {
-  display: flex;
-  align-items: flex-start;
-  gap: 10px;
-  margin-top: 17px;
-  color: #3c4043;
-  font-size: 13px;
-  line-height: 1.45;
-}
-.linkgen-expiry input { margin: 2px 0 0; accent-color: #1a73e8; }
 .linkgen-generate-btn {
   width: 100%;
   min-height: 44px;
@@ -5502,6 +5492,7 @@ html.hub-grid-static .app.games-view #page { animation: none; }
 .linkgen-status.error { color: #b3261e; }
 .linkgen-results { display: grid; gap: 10px; padding-left: 24px; }
 .linkgen-results a { color: #1a73e8; overflow-wrap: anywhere; }
+.linkgen-results small { display: block; margin-top: 4px; color: #5f6368; }
 .linkgen-results details { margin-top: 5px; font-size: 12px; }
 .linkgen-results summary { cursor: pointer; color: #5f6368; }
 .linkgen-results details a { display: inline-block; margin-top: 6px; }

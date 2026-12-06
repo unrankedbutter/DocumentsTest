@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#f5f7fb">
-  <title>Generate Docs copies</title>
+  <title>Temporary Docs copies - 24-hour expiry</title>
   <style>
     :root {
       color-scheme: light;
@@ -145,6 +145,7 @@
     }
 
     #results a { color: #0b57d0; overflow-wrap: anywhere; }
+    #results small { display: block; margin-top: 4px; color: #5f6368; }
     .error { color: #b3261e; }
 
     @media (prefers-reduced-motion: reduce) {
@@ -159,20 +160,16 @@
 </head>
 <body>
   <main>
-    <h1>Generate Docs copies</h1>
-    <p class="hint">Create public copies of the live Docs site. Each copy type is limited to three per IP per hour.</p>
+    <h1>Temporary Docs copies</h1>
+    <p class="hint">Every generated copy is public and expires automatically 24 hours after publishing. Up to three copies can be generated per IP per hour.</p>
     <label for="copyCount">Number of copies</label>
     <select id="copyCount">
       <option value="1">1 copy</option>
       <option value="2">2 copies</option>
       <option value="3">3 copies</option>
     </select>
-    <label class="check-option" for="expireAfter24Hours">
-      <input id="expireAfter24Hours" type="checkbox">
-      <span>Delete copies after 24 hours. These temporary copies are public and are not added to the account.</span>
-    </label>
-    <button id="generateButton" type="button">Generate</button>
-    <p class="hint wait-note">Generating a link may take a while, especially for temporary copies. Keep this page open while the site is copied and published.</p>
+    <button id="generateButton" type="button">Generate 24-hour links</button>
+    <p class="hint wait-note">Generating links may take a while. Keep this page open while the temporary sites are copied and published.</p>
     <div id="progressPanel" class="progress-panel" hidden>
       <div id="progressTrack" class="progress-track" role="progressbar" aria-label="Link generation progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
         <div id="progressFill" class="progress-fill"></div>
@@ -184,7 +181,6 @@
   </main>
   <script>
     const countSelect = document.querySelector("#copyCount");
-    const expireAfter24Hours = document.querySelector("#expireAfter24Hours");
     const generateButton = document.querySelector("#generateButton");
     const status = document.querySelector("#status");
     const results = document.querySelector("#results");
@@ -204,7 +200,6 @@
     function updateControls() {
       generateButton.disabled = isGenerating || !isAuthenticated;
       countSelect.disabled = isGenerating;
-      expireAfter24Hours.disabled = isGenerating;
     }
 
     function setAuthenticated(authenticated) {
@@ -269,6 +264,9 @@
       link.textContent = siteUrl;
       link.setAttribute("aria-label", "Open copy " + index + " at " + siteUrl);
       item.appendChild(link);
+      const expiry = document.createElement("small");
+      expiry.textContent = "Expires automatically 24 hours after publishing.";
+      item.appendChild(expiry);
       if (claimUrl) {
         const claim = new URL(claimUrl);
         if (claim.protocol === "https:" && claim.hostname === "here.now") {
@@ -329,8 +327,8 @@
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           files: manifest,
-          displayName: "Docs temporary copy",
-          displayDescription: "Temporary public copy of Docs."
+          displayName: "Docs copy (expires after 24 hours)",
+          displayDescription: "Temporary public copy of Docs. Expires automatically after 24 hours."
         })
       }, "Creating the temporary site");
 
@@ -368,14 +366,6 @@
       return { siteUrl: finalized.siteUrl, claimUrl: publish.claimUrl || "" };
     }
 
-    async function createPermanentCopy() {
-      return fetchJson("./api/copy", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: "{}"
-      }, "Creating the permanent site copy");
-    }
-
     generateButton.addEventListener("click", async () => {
       if (!isAuthenticated) {
         showFailure("Sign in to your Docs account to generate links.");
@@ -396,19 +386,10 @@
       let completed = 0;
 
       try {
-        const temporary = expireAfter24Hours.checked;
-        const sourceFiles = temporary
-          ? await loadSourceFiles((progress, message) => setProgress(progress, message))
-          : null;
+        const sourceFiles = await loadSourceFiles((progress, message) => setProgress(progress, message));
         for (let index = 1; index <= count; index += 1) {
           status.textContent = "Generating copy " + index + " of " + count + "...";
-          if (!temporary) {
-            setProgress(5 + ((index - 1) / count) * 90,
-              "Creating permanent copy " + index + " of " + count + "...", true);
-          }
-          const result = temporary
-            ? await createTemporaryCopy(sourceFiles, index, count)
-            : await createPermanentCopy();
+          const result = await createTemporaryCopy(sourceFiles, index, count);
           if (typeof result.siteUrl !== "string") {
             throw new Error("The generator response did not include a site URL.");
           }
@@ -421,8 +402,10 @@
           setProgress(20 + (completed / count) * 80,
             "Copy " + completed + " of " + count + " is ready.");
         }
-        status.textContent = "Generated " + completed + (completed === 1 ? " public copy." : " public copies.");
-        progressMessage.textContent = "All generated links are ready.";
+        status.textContent = completed === 1
+          ? "Generated 1 temporary copy. It expires automatically after 24 hours."
+          : "Generated " + completed + " temporary copies. They expire automatically after 24 hours.";
+        progressMessage.textContent = "All links are ready and expire after 24 hours.";
       } catch (error) {
         showFailure((completed ? "Generated " + completed + " of " + count + ". " : "") + error.message);
       } finally {

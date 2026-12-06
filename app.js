@@ -5837,12 +5837,10 @@
     if (!view) return;
     const generateButton = view.querySelector("#linkgenGenerateButton");
     const countSelect = view.querySelector("#linkgenCopyCount");
-    const expireAfter24Hours = view.querySelector("#linkgenExpireAfter24Hours");
     const status = view.querySelector("#linkgenStatus");
     const authenticated = Boolean(window.PaperDocsAuth && window.PaperDocsAuth.user);
     if (generateButton) generateButton.disabled = linkgenGenerating || !authenticated;
     if (countSelect) countSelect.disabled = linkgenGenerating;
-    if (expireAfter24Hours) expireAfter24Hours.disabled = linkgenGenerating;
     if (!status || linkgenGenerating) return;
     if (!authenticated) {
       status.classList.remove("error");
@@ -5909,6 +5907,9 @@
     link.textContent = siteUrl;
     link.setAttribute("aria-label", "Open copy " + index + " at " + siteUrl);
     item.appendChild(link);
+    const expiry = document.createElement("small");
+    expiry.textContent = "Expires automatically 24 hours after publishing.";
+    item.appendChild(expiry);
     if (claimUrl) {
       const claim = new URL(claimUrl);
       if (claim.protocol === "https:" && claim.hostname === "here.now") {
@@ -5972,8 +5973,8 @@
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         files: manifest,
-        displayName: "Docs temporary copy",
-        displayDescription: "Temporary public copy of Docs."
+        displayName: "Docs copy (expires after 24 hours)",
+        displayDescription: "Temporary public copy of Docs. Expires automatically after 24 hours."
       })
     }, "Creating the temporary site");
 
@@ -6016,21 +6017,12 @@
     return { siteUrl: finalized.siteUrl, claimUrl: publish.claimUrl || "" };
   }
 
-  async function createPermanentLinkgenCopy() {
-    return fetchLinkgenJson("/api/linkgen/copy", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: "{}"
-    }, "Creating the permanent site copy");
-  }
-
   async function generateLinkgenCopies() {
     const view = $("#linkgenView");
     const countSelect = view && view.querySelector("#linkgenCopyCount");
-    const expireAfter24Hours = view && view.querySelector("#linkgenExpireAfter24Hours");
     const status = view && view.querySelector("#linkgenStatus");
     const results = view && view.querySelector("#linkgenResults");
-    if (!countSelect || !expireAfter24Hours || !status || !results) return;
+    if (!countSelect || !status || !results) return;
     if (!window.PaperDocsAuth || !window.PaperDocsAuth.user) {
       status.textContent = "Sign in to your Docs account to generate links.";
       status.classList.add("error");
@@ -6052,17 +6044,10 @@
     setLinkgenProgress(2, "Starting link generation...", true);
     let completed = 0;
     try {
-      const temporary = expireAfter24Hours.checked;
-      const sourceFiles = temporary ? await loadLinkgenSourceFiles() : null;
+      const sourceFiles = await loadLinkgenSourceFiles();
       for (let index = 1; index <= count; index += 1) {
         status.textContent = "Generating copy " + index + " of " + count + "...";
-        if (!temporary) {
-          setLinkgenProgress(5 + ((index - 1) / count) * 90,
-            "Creating permanent copy " + index + " of " + count + "...", true);
-        }
-        const result = temporary
-          ? await createTemporaryLinkgenCopy(sourceFiles, index, count)
-          : await createPermanentLinkgenCopy();
+        const result = await createTemporaryLinkgenCopy(sourceFiles, index, count);
         if (typeof result.siteUrl !== "string") {
           throw new Error("The generator response did not include a site URL.");
         }
@@ -6075,9 +6060,11 @@
         setLinkgenProgress(20 + (completed / count) * 80,
           "Copy " + completed + " of " + count + " is ready.");
       }
-      status.textContent = "Generated " + completed + (completed === 1 ? " public copy." : " public copies.");
+      status.textContent = completed === 1
+        ? "Generated 1 temporary copy. It expires automatically after 24 hours."
+        : "Generated " + completed + " temporary copies. They expire automatically after 24 hours.";
       const progressMessage = view.querySelector("#linkgenProgressMessage");
-      if (progressMessage) progressMessage.textContent = "All generated links are ready.";
+      if (progressMessage) progressMessage.textContent = "All links are ready and expire after 24 hours.";
     } catch (error) {
       status.textContent = (completed ? "Generated " + completed + " of " + count + ". " : "") + error.message;
       status.classList.add("error");
@@ -6157,7 +6144,7 @@
     profile: { title: "Profile", element: "profileView" },
     settings: { title: "Settings", element: "settingsView" },
     passwords: { title: "Passwords", element: "passwordsView" },
-    linkgen: { title: "Link Generator", element: "linkgenView" }
+    linkgen: { title: "24-Hour Links", element: "linkgenView" }
   };
 
   function openUtilityTab(type) {

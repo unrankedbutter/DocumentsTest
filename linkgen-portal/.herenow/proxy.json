@@ -1,14 +1,5 @@
 {
   "proxies": {
-    "/api/copy": {
-      "upstream": "https://here.now/api/v1/publish/starry-dahlia-5sxa/duplicate",
-      "method": "POST",
-      "headers": {
-        "Authorization": "Bearer ${DOCS_LINKGEN_API_KEY}",
-        "X-HereNow-Client": "copilot-sdk/vscode"
-      },
-      "rateLimit": "3/hour/ip"
-    },
     "/api/source-files": {
       "upstream": "https://here.now/api/v1/publish/starry-dahlia-5sxa/files",
       "method": "GET",
