@@ -88,7 +88,7 @@ The sign-in feature uses Supabase Auth email/password accounts. The anon key is 
 
 ### Friends, party invitations, and the password vault
 
-- Use `#friends` to search public display names, send or respond to friend requests, remove friends, and accept direct party invitations. The signed-in profile avatar opens `#profile`; use `#settings` for account and privacy information.
+- Use `#friends` to search public display names, send or respond to friend requests, remove friends, and accept direct party invitations. The signed-in profile avatar opens `#profile`; use `#settings` to customize the browser tab appearance and moving page grid, manage local game favorites/recent history, and review account and privacy settings.
 - A party host can invite accepted friends from the party bar. Room-link sharing remains available as a fallback. Friend and invite records are restricted to their participants and are written through authenticated Supabase functions.
 - Use `#passwords` for an optional local vault. Choose a separate passphrase (at least 8 characters); entries are encrypted in the browser with PBKDF2-derived AES-GCM keys and stored only in this browser. The passphrase is never stored, and the vault does not sync. Losing it means the entries cannot be recovered. The app cannot read or save your Supabase sign-in password.
 - Use the latest [`supabase.sql`](supabase.sql) in your Supabase SQL editor for these features. Friends and party invitations do not work until the schema is applied and the user is signed in. The vault requires a modern browser with Web Crypto, served from HTTPS or localhost.
@@ -126,7 +126,7 @@ paper-docs/
 ├─ app.js          Editor, storage, comments, versions, rooms, and games
 ├─ collab.js       Room, presence, permissions, and party transport
 ├─ friends.js      Friend relationships and direct party invitations
-├─ app-pages.js    Profile and Settings pages
+├─ app-pages.js    Profile, Settings, and workspace appearance controls
 ├─ password-vault.js  Locally encrypted password vault
 ├─ config.js       Backend URL/key and collaboration timing
 ├─ supabase.sql    Rooms table and demo policies
@@ -146,7 +146,7 @@ Type a command in the document and press **Enter**.
 | `#games` | Open the Games tab without closing the document |
 | `#friends` | Open friend requests and party invitations |
 | `#profile` | Open your profile page |
-| `#settings` | Open account and privacy settings |
+| `#settings` | Open workspace appearance and game-library settings |
 | `#passwords` | Open your locally encrypted password vault |
 | `#share` | Create or manage a live room |
 | `#join ABC123` | Join a shared room |

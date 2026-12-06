@@ -428,7 +428,7 @@
       saveChain = Promise.resolve();
     }
     container.replaceChildren();
-    const shell = create("div", "hub-shell");
+    const shell = create("div", "hub-shell vault-shell");
     renderHeader(shell);
     if (!user) {
       const signIn = create("section", "hub-card hub-signin-card");

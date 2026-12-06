@@ -629,6 +629,14 @@
     lastLocalEditAt = Date.now();
   }
 
+  function updateBrowserTitle(title) {
+    if (window.PaperDocsPages && typeof window.PaperDocsPages.applyTabAppearance === "function") {
+      window.PaperDocsPages.applyTabAppearance(title);
+    } else {
+      document.title = String(title || "Untitled document") + " - Docs";
+    }
+  }
+
   /* ---------------------------------------------------------------- storage */
 
   function migrateLegacySample(documentRecord) {
@@ -815,7 +823,7 @@
 
     persistDB();
     setSaveState("saved");
-    document.title = activeDoc.title + " - Docs";
+    updateBrowserTitle(activeDoc.title);
     updateCommentDot();
 
     if (!applyingRemote && isSharedDoc() && collabRole() !== "viewer") scheduleCollabPush();
@@ -921,7 +929,7 @@
     renderComments();
     updateToolbarState();
     updateCommentDot();
-    document.title = (next.title || "Untitled document") + " - Docs";
+    updateBrowserTitle(next.title);
     pageScroll.scrollTop = 0;
     saveStateText.textContent = "All changes saved";
     saveStateIcon.textContent = "cloud_done";
@@ -1077,7 +1085,7 @@
     updateToolbarState();
     updateCommentDot();
     updateStarButton();
-    document.title = (target.title || "Untitled document") + " - Docs";
+    updateBrowserTitle(target.title);
     persistDB();
     suppressSave = false;
     applyingRemote = false;
@@ -2850,7 +2858,7 @@
         saveActive();
         persistDB();
         renderVersions();
-        document.title = activeDoc.title + " - Docs";
+        updateBrowserTitle(activeDoc.title);
         toast("Version restored");
       }
     });
@@ -5041,7 +5049,7 @@
       }
       updateTitleWidth();
       activeDoc.title = titleInput.value.trim() || "Untitled document";
-      document.title = activeDoc.title + " - Docs";
+      updateBrowserTitle(activeDoc.title);
       scheduleSave();
     });
     titleInput.addEventListener("keydown", (event) => {
@@ -5059,7 +5067,7 @@
       titleInput.value = clean;
       activeDoc.title = clean;
       updateTitleWidth();
-      document.title = clean + " - Docs";
+      updateBrowserTitle(clean);
       saveActive();
     });
 
@@ -6617,7 +6625,26 @@
     container.replaceChildren(shell);
   }
 
-  window.PaperDocsOpenPage = openUtilityTab;
+  window.PaperDocsGameSettings = {
+    summary() {
+      return { favorites: ui.gameFavorites.length, recent: ui.recentGames.length };
+    },
+    clearRecentlyPlayed() {
+      ui.recentGames = [];
+      persistUI();
+      renderGamesGrid();
+      return true;
+    },
+    clearFavorites() {
+      ui.gameFavorites = [];
+      persistUI();
+      renderGamesGrid();
+      const playingGame = GAMES.find((game) => game.name === gamePlayerTitle.textContent);
+      if (playingGame) updateGameFavoriteButton(playingGame);
+      return true;
+    }
+  };
+  window.PaperDocsOpenPage = (type) => type === "games" ? openGamesTab() : openUtilityTab(type);
 
   init().catch((error) => {
     console.error(error);

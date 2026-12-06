@@ -377,7 +377,7 @@
     if (!container) return;
     if (!auth()?.user) {
       container.innerHTML =
-        '<div class="hub-shell"><header class="hub-hero"><span class="hub-hero-icon mi" aria-hidden="true">group</span>' +
+        '<div class="hub-shell friends-shell"><header class="hub-hero"><span class="hub-hero-icon mi" aria-hidden="true">group</span>' +
         '<div><p class="hub-eyebrow">YOUR COMMUNITY</p><h1>Friends</h1><p>Find people by their Docs display name and invite them to play.</p></div></header>' +
         '<section class="hub-card hub-signin-card"><h2>Sign in to use Friends</h2><p>Friends and party invitations sync through your Supabase account.</p>' +
         '<button class="hub-button primary" type="button" id="friendsSignIn">Sign in</button></section></div>';
@@ -385,7 +385,7 @@
       return;
     }
     container.innerHTML =
-      '<div class="hub-shell"><header class="hub-hero"><span class="hub-hero-icon mi" aria-hidden="true">group</span>' +
+      '<div class="hub-shell friends-shell"><header class="hub-hero"><span class="hub-hero-icon mi" aria-hidden="true">group</span>' +
       '<div><p class="hub-eyebrow">YOUR COMMUNITY</p><h1>Friends</h1><p>Find people by their Docs display name and invite them to play together.</p></div></header>' +
       '<section class="hub-card friend-search-card"><label for="friendSearchInput">Find a friend</label>' +
       '<div class="friend-search-row"><input id="friendSearchInput" type="search" maxlength="24" placeholder="Search display names" autocomplete="off">' +
