@@ -13,6 +13,5 @@ window.PAPERDOCS_CONFIG = {
 
   // Shown in the share dialog and account panel.
   appName: "Docs",
-  supportEmail: "",
-  linkgenBridgeUrl: "https://cozy-cottage-5959.here.now/?bridge=1&v=party-hosting-five-links-20261206"
+  supportEmail: ""
 };

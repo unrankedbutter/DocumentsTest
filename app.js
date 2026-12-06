@@ -2081,8 +2081,7 @@
         friends: "group",
         profile: "account_circle",
         settings: "settings",
-        passwords: "enhanced_encryption",
-        linkgen: "link"
+        passwords: "enhanced_encryption"
       };
       return '<div class="tab-row' + (active ? " active" : "") + '" data-tab-id="' + escapeAttr(tab.id) + '" draggable="true">' +
         '<button class="tab-main" type="button" data-tab-select="' + escapeAttr(tab.id) + '" aria-current="' + (active ? "page" : "false") + '" title="' + escapeAttr(name) + '">' +
@@ -5737,7 +5736,6 @@
     { id: "passwords", label: "#passwords", detail: "Open your encrypted password vault", usage: "#passwords" },
     { id: "share", label: "#share", detail: "Create or manage a live room", usage: "#share" },
     { id: "join", label: "#join", detail: "Join a live room by code", usage: "#join ABC123" },
-    { id: "linkgen", label: "#linkgen", detail: "Open the Link Generator tab", usage: "#linkgen" },
     { id: "leave", label: "#leave", detail: "Leave the current live room", usage: "#leave" }
   ];
 
@@ -5831,253 +5829,6 @@
     document.execCommand("delete", false, null);
   }
 
-  let linkgenGenerating = false;
-  let linkgenBridgeReady = false;
-  let linkgenBridgeError = "";
-  let linkgenBridgeTimer = null;
-  let linkgenRequestId = "";
-  let linkgenRequestedCount = 0;
-  let linkgenCompletedCount = 0;
-
-  function getLinkgenBridgeUrl() {
-    try {
-      const url = new URL(String(window.PAPERDOCS_CONFIG && window.PAPERDOCS_CONFIG.linkgenBridgeUrl || ""));
-      return url.protocol === "https:" && url.hostname.endsWith(".here.now") ? url : null;
-    } catch {
-      return null;
-    }
-  }
-
-  function updateLinkgenControls() {
-    const view = $("#linkgenView");
-    if (!view) return;
-    const generateButton = view.querySelector("#linkgenGenerateButton");
-    const countSelect = view.querySelector("#linkgenCopyCount");
-    const status = view.querySelector("#linkgenStatus");
-    const authenticated = Boolean(window.PaperDocsAuth && window.PaperDocsAuth.user);
-    if (generateButton) generateButton.disabled = linkgenGenerating || !authenticated || !linkgenBridgeReady;
-    if (countSelect) countSelect.disabled = linkgenGenerating;
-    if (!status || linkgenGenerating) return;
-    if (!authenticated) {
-      status.classList.remove("error");
-      status.textContent = "Sign in to your Docs account to generate links.";
-    } else if (!linkgenBridgeReady) {
-      status.classList.toggle("error", Boolean(linkgenBridgeError));
-      status.textContent = linkgenBridgeError || (getLinkgenBridgeUrl()
-        ? "Connecting to the link generator..."
-        : "The link generator service is not configured for this site.");
-    } else if (status.textContent === "Sign in to your Docs account to generate links." ||
-               status.textContent === "Connecting to the link generator...") {
-      status.textContent = linkgenBridgeReady ? "Connected. Choose copies to generate." : "";
-    }
-  }
-
-  function sendLinkgenAuth() {
-    const frame = $("#linkgenBridgeFrame");
-    const bridgeUrl = getLinkgenBridgeUrl();
-    if (!frame || !frame.contentWindow || !bridgeUrl) return;
-    frame.contentWindow.postMessage({
-      type: "paperdocs-linkgen-auth",
-      authenticated: Boolean(window.PaperDocsAuth && window.PaperDocsAuth.user)
-    }, bridgeUrl.origin);
-  }
-
-  function handleLinkgenBridgeMessage(event) {
-    const frame = $("#linkgenBridgeFrame");
-    const bridgeUrl = getLinkgenBridgeUrl();
-    if (!frame || !bridgeUrl || event.source !== frame.contentWindow || event.origin !== bridgeUrl.origin) return;
-    const data = event.data;
-    if (data && data.type === "paperdocs-linkgen-ready") {
-      clearTimeout(linkgenBridgeTimer);
-      linkgenBridgeTimer = null;
-      linkgenBridgeReady = true;
-      linkgenBridgeError = "";
-      updateLinkgenControls();
-      return;
-    }
-    if (!data || data.requestId !== linkgenRequestId) return;
-    const view = $("#linkgenView");
-    const status = view && view.querySelector("#linkgenStatus");
-    if (!view || !status) return;
-
-    if (data.type === "paperdocs-linkgen-progress") {
-      setLinkgenProgress(data.progress, data.message, data.indeterminate === true);
-      return;
-    }
-    if (data.type === "paperdocs-linkgen-result") {
-      try {
-        const siteUrl = new URL(data.siteUrl);
-        if (siteUrl.protocol !== "https:" || !siteUrl.hostname.endsWith(".here.now")) {
-          throw new Error("The generator returned an unexpected site URL.");
-        }
-        appendLinkgenSiteLink(siteUrl.href, data.claimUrl || "", data.index);
-        linkgenCompletedCount += 1;
-        status.textContent = "Copy " + linkgenCompletedCount + " of " + linkgenRequestedCount + " is ready.";
-      } catch (error) {
-        status.textContent = error.message;
-        status.classList.add("error");
-      }
-      return;
-    }
-    if (data.type === "paperdocs-linkgen-complete") {
-      const completed = Number(data.completed) || linkgenCompletedCount;
-      status.textContent = completed === 1
-        ? "Generated 1 temporary copy. It expires automatically after 24 hours."
-        : "Generated " + completed + " temporary copies. They expire automatically after 24 hours.";
-      setLinkgenProgress(100, "All links are ready and expire after 24 hours.");
-      linkgenGenerating = false;
-      linkgenRequestId = "";
-      updateLinkgenControls();
-      return;
-    }
-    if (data.type === "paperdocs-linkgen-error") {
-      status.textContent = String(data.message || "Link generation failed.");
-      status.classList.add("error");
-      linkgenGenerating = false;
-      linkgenRequestId = "";
-      updateLinkgenControls();
-    }
-  }
-
-  function openLinkgenTab() {
-    if (!window.PaperDocsAuth || !window.PaperDocsAuth.user) {
-      if (window.PaperDocsAuth) window.PaperDocsAuth.open();
-      toast("Sign in to a Docs account to use the link generator.", "error");
-      return;
-    }
-    openUtilityTab("linkgen");
-  }
-
-  function setLinkgenProgress(value, message, indeterminate = false) {
-    const view = $("#linkgenView");
-    const panel = view && view.querySelector("#linkgenProgressPanel");
-    const track = view && view.querySelector("#linkgenProgressTrack");
-    const fill = view && view.querySelector("#linkgenProgressFill");
-    const progressMessage = view && view.querySelector("#linkgenProgressMessage");
-    if (!panel || !track || !fill || !progressMessage) return;
-    panel.hidden = false;
-    progressMessage.textContent = message;
-    track.classList.toggle("indeterminate", indeterminate);
-    if (indeterminate) {
-      fill.style.removeProperty("width");
-      track.removeAttribute("aria-valuenow");
-    } else {
-      const progress = Math.max(0, Math.min(100, Math.round(value)));
-      fill.style.width = progress + "%";
-      track.setAttribute("aria-valuenow", String(progress));
-    }
-  }
-
-  function appendLinkgenSiteLink(siteUrl, claimUrl, index) {
-    const view = $("#linkgenView");
-    const results = view && view.querySelector("#linkgenResults");
-    if (!results) return;
-    const item = document.createElement("li");
-    const link = document.createElement("a");
-    link.href = siteUrl;
-    link.target = "_blank";
-    link.rel = "noopener noreferrer";
-    link.textContent = siteUrl;
-    link.setAttribute("aria-label", "Open copy " + index + " at " + siteUrl);
-    item.appendChild(link);
-    const expiry = document.createElement("small");
-    expiry.textContent = "Expires automatically 24 hours after publishing.";
-    item.appendChild(expiry);
-    if (claimUrl) {
-      const claim = new URL(claimUrl);
-      if (claim.protocol === "https:" && claim.hostname === "here.now") {
-        const details = document.createElement("details");
-        const summary = document.createElement("summary");
-        const privateLink = document.createElement("a");
-        summary.textContent = "Private claim link";
-        privateLink.href = claim.href;
-        privateLink.target = "_blank";
-        privateLink.rel = "noopener noreferrer";
-        privateLink.textContent = "Claim or manage this temporary copy";
-        details.append(summary, privateLink);
-        item.appendChild(details);
-      }
-    }
-    results.appendChild(item);
-  }
-
-  function generateLinkgenCopies() {
-    const view = $("#linkgenView");
-    const countSelect = view && view.querySelector("#linkgenCopyCount");
-    const status = view && view.querySelector("#linkgenStatus");
-    const results = view && view.querySelector("#linkgenResults");
-    const frame = view && view.querySelector("#linkgenBridgeFrame");
-    const bridgeUrl = getLinkgenBridgeUrl();
-    if (!countSelect || !status || !results || !frame || !bridgeUrl) return;
-    if (!window.PaperDocsAuth || !window.PaperDocsAuth.user) {
-      status.textContent = "Sign in to your Docs account to generate links.";
-      status.classList.add("error");
-      updateLinkgenControls();
-      return;
-    }
-    if (!linkgenBridgeReady || !frame.contentWindow) {
-      status.textContent = "The link generator service is still connecting. Try again in a moment.";
-      status.classList.add("error");
-      return;
-    }
-    const count = Number(countSelect.value);
-    if (!Number.isInteger(count) || count < 1 || count > 5) {
-      status.textContent = "Choose between one and five copies.";
-      status.classList.add("error");
-      return;
-    }
-
-    linkgenGenerating = true;
-    linkgenRequestId = "linkgen-" + Date.now() + "-" + Math.random().toString(36).slice(2);
-    linkgenRequestedCount = count;
-    linkgenCompletedCount = 0;
-    updateLinkgenControls();
-    results.replaceChildren();
-    status.classList.remove("error");
-    setLinkgenProgress(2, "Starting link generation...", true);
-    frame.contentWindow.postMessage({
-      type: "paperdocs-linkgen-generate",
-      requestId: linkgenRequestId,
-      count,
-      authenticated: true
-    }, bridgeUrl.origin);
-  }
-
-  function renderLinkgenPage(container) {
-    if (!container) return;
-    if (container.dataset.linkgenBound !== "true") {
-      const generateButton = container.querySelector("#linkgenGenerateButton");
-      const frame = container.querySelector("#linkgenBridgeFrame");
-      const bridgeUrl = getLinkgenBridgeUrl();
-      if (generateButton) generateButton.addEventListener("click", generateLinkgenCopies);
-      if (!bridgeUrl) {
-        const status = container.querySelector("#linkgenStatus");
-        if (status) {
-          status.classList.add("error");
-          status.textContent = "The link generator service is not configured for this site.";
-        }
-      } else if (frame && !frame.src) {
-        frame.addEventListener("load", () => {
-          linkgenBridgeReady = false;
-          linkgenBridgeError = "";
-          sendLinkgenAuth();
-          updateLinkgenControls();
-          clearTimeout(linkgenBridgeTimer);
-          linkgenBridgeTimer = setTimeout(() => {
-            if (linkgenBridgeReady) return;
-            linkgenBridgeError = "The link generator did not respond. Reload Docs and try again.";
-            updateLinkgenControls();
-          }, 15000);
-        }, { once: true });
-        frame.src = bridgeUrl.href;
-      }
-      container.dataset.linkgenBound = "true";
-    } else {
-      sendLinkgenAuth();
-    }
-    updateLinkgenControls();
-  }
-
   async function executeCommandFromMenu(commandId, argValue = "") {
     if (!commandState.active) return;
     const args = String(argValue || commandState.args || "").trim();
@@ -6118,10 +5869,6 @@
       }
       return;
     }
-    if (commandId === "linkgen") {
-      openLinkgenTab();
-      return;
-    }
     if (commandId === "leave") {
       if (!collab || !collab.session) {
         toast("You are not in a shared room.");
@@ -6137,8 +5884,7 @@
     friends: { title: "Friends", element: "friendsView" },
     profile: { title: "Profile", element: "profileView" },
     settings: { title: "Settings", element: "settingsView" },
-    passwords: { title: "Passwords", element: "passwordsView" },
-    linkgen: { title: "24-Hour Links", element: "linkgenView" }
+    passwords: { title: "Passwords", element: "passwordsView" }
   };
 
   function openUtilityTab(type) {
@@ -6361,9 +6107,7 @@
     if (isGames) renderGamesGrid();
     else if (isUtilityPage) {
       const element = document.getElementById(UTILITY_PAGES[pageType].element);
-      if (pageType === "linkgen") {
-        renderLinkgenPage(element);
-      } else if (pageType === "help") {
+      if (pageType === "help") {
         renderHelpPage(element);
       } else if (pageType === "friends" && window.PaperDocsFriends) {
         window.PaperDocsFriends.render(element, {
@@ -7092,15 +6836,12 @@
       return true;
     }
   };
-  window.addEventListener("message", handleLinkgenBridgeMessage);
   window.addEventListener("paperdocs:auth", () => {
-    sendLinkgenAuth();
-    updateLinkgenControls();
     updateFriendsActivity();
   });
   window.PaperDocsOpenPage = (type) => type === "games"
     ? openGamesTab()
-    : type === "linkgen" ? openLinkgenTab() : openUtilityTab(type);
+    : openUtilityTab(type);
 
   init().catch((error) => {
     console.error(error);

@@ -7,7 +7,7 @@
   <meta name="description" content="A fast, local-first document editor with a familiar layout.">
   <title>Untitled document - Docs</title>
   <link rel="icon" id="appFavicon" href="favicon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="styles.css?v=party-hosting-20261206">
+  <link rel="stylesheet" href="styles.css?v=linkgen-removed">
 </head>
 <body>
   <div class="app" id="app">
@@ -321,39 +321,6 @@
                 <div class="page-content app-hub-view" id="profileView" hidden aria-label="Profile"></div>
                 <div class="page-content app-hub-view" id="settingsView" hidden aria-label="Settings"></div>
                 <div class="page-content app-hub-view" id="passwordsView" hidden aria-label="Passwords"></div>
-                <div class="page-content app-hub-view linkgen-page" id="linkgenView" hidden aria-label="Link Generator">
-                  <section class="linkgen-card" aria-labelledby="linkgenTitle">
-                    <div class="linkgen-heading">
-                      <span class="linkgen-icon mi" aria-hidden="true">link</span>
-                      <div>
-                        <h2 id="linkgenTitle">24-Hour Link Generator</h2>
-                        <p class="linkgen-subtitle">Every generated copy is public and expires automatically 24 hours after publishing.</p>
-                      </div>
-                    </div>
-                    <p class="linkgen-hint">You can generate up to five copies per hour. Every copy is temporary.</p>
-                    <div class="linkgen-field">
-                      <label for="linkgenCopyCount">Number of copies</label>
-                      <select id="linkgenCopyCount">
-                        <option value="1">1 copy</option>
-                        <option value="2">2 copies</option>
-                        <option value="3">3 copies</option>
-                        <option value="4">4 copies</option>
-                        <option value="5">5 copies</option>
-                      </select>
-                    </div>
-                    <button class="linkgen-generate-btn" id="linkgenGenerateButton" type="button">Generate 24-hour links</button>
-                    <p class="linkgen-hint linkgen-wait-note">Generating links may take a while. Keep Docs open while the temporary sites are copied and published.</p>
-                    <div id="linkgenProgressPanel" class="linkgen-progress-panel" hidden>
-                      <div id="linkgenProgressTrack" class="linkgen-progress-track" role="progressbar" aria-label="Link generation progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
-                        <div id="linkgenProgressFill" class="linkgen-progress-fill"></div>
-                      </div>
-                      <p id="linkgenProgressMessage" aria-live="polite"></p>
-                    </div>
-                    <p id="linkgenStatus" class="linkgen-status" role="status" aria-live="polite"></p>
-                    <ol id="linkgenResults" class="linkgen-results"></ol>
-                  </section>
-                  <iframe id="linkgenBridgeFrame" class="linkgen-bridge-frame" title="Link generation service" aria-hidden="true" tabindex="-1"></iframe>
-                </div>
               </article>
             </div>
           </div>
@@ -783,13 +750,13 @@
     </div>
   </dialog>
 
-  <script src="config.js?v=party-hosting-five-links-20261206"></script>
+  <script src="config.js?v=linkgen-removed"></script>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script src="auth.js"></script>
   <script src="collab.js"></script>
-  <script src="friends.js?v=party-hosting-20261206"></script>
+  <script src="friends.js?v=party-lobby-20261206"></script>
   <script src="password-vault.js"></script>
   <script src="app-pages.js"></script>
-  <script src="app.js?v=party-hosting-five-links-20261206"></script>
+  <script src="app.js?v=linkgen-removed"></script>
 </body>
 </html>
