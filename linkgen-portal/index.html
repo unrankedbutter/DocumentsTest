@@ -192,6 +192,7 @@
     let isGenerating = false;
     let bridgeParentOrigin = "";
     let activeBridgeRequestId = "";
+    const REQUEST_TIMEOUT_MS = 60000;
 
     function isTrustedDocsOrigin(origin) {
       try {
@@ -246,6 +247,7 @@
       bridgeParentOrigin = event.origin;
       if (event.data.type === "paperdocs-linkgen-auth") {
         setAuthenticated(event.data.authenticated === true);
+        sendBridgeMessage({ type: "paperdocs-linkgen-ready" });
       } else if (event.data.type === "paperdocs-linkgen-generate") {
         setAuthenticated(event.data.authenticated === true);
         void startGeneration(event.data.count, String(event.data.requestId || ""));
@@ -275,20 +277,53 @@
       }
     }
 
-    async function fetchJson(url, options, action) {
-      const response = await fetch(url, options);
-      let payload;
+    async function withRequestTimeout(url, options, action, readResponse) {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
       try {
-        payload = await response.json();
-      } catch {
-        throw new Error(action + " returned an unreadable response (HTTP " + response.status + ").");
+        const response = await fetch(url, { ...options, signal: controller.signal });
+        return await readResponse(response);
+      } catch (error) {
+        if (error && error.name === "AbortError") {
+          throw new Error(action + " timed out after 60 seconds. Check your connection and try again.");
+        }
+        throw error;
+      } finally {
+        clearTimeout(timer);
       }
-      if (!response.ok) {
-        const reason = payload.message || payload.error || "Request failed";
-        const code = payload.code ? " (" + payload.code + ")" : "";
-        throw new Error(action + " failed (HTTP " + response.status + code + "): " + reason);
-      }
-      return payload;
+    }
+
+    function retryAfterText(secondsValue) {
+      const seconds = Math.max(1, Number(secondsValue) || 3600);
+      const minutes = Math.ceil(seconds / 60);
+      return minutes >= 60
+        ? "about " + Math.ceil(minutes / 60) + " hour" + (Math.ceil(minutes / 60) === 1 ? "" : "s")
+        : "about " + minutes + " minute" + (minutes === 1 ? "" : "s");
+    }
+
+    async function fetchJson(url, options, action) {
+      return withRequestTimeout(url, options, action, async (response) => {
+        const body = await response.text();
+        let payload = null;
+        try {
+          payload = body ? JSON.parse(body) : {};
+        } catch {
+          payload = null;
+        }
+        if (!response.ok) {
+          if (response.status === 429) {
+            throw new Error(action + " is rate-limited. Try again in " +
+              retryAfterText(response.headers.get("Retry-After")) + ".");
+          }
+          const reason = payload && (payload.message || payload.error) || body || "Request failed";
+          const code = payload && payload.code ? " (" + payload.code + ")" : "";
+          throw new Error(action + " failed (HTTP " + response.status + code + "): " + reason);
+        }
+        if (!payload || typeof payload !== "object") {
+          throw new Error(action + " returned an unreadable response (HTTP " + response.status + ").");
+        }
+        return payload;
+      });
     }
 
     function appendSiteLink(siteUrl, claimUrl, index) {
@@ -343,11 +378,17 @@
       const files = [];
       for (let index = 0; index < listing.files.length; index += 1) {
         const metadata = listing.files[index];
-        const response = await fetch("./api/source-file/" + encodeSitePath(metadata.path));
-        if (!response.ok) {
-          throw new Error("Could not read " + metadata.path + " (HTTP " + response.status + ").");
-        }
-        const bytes = await response.arrayBuffer();
+        const bytes = await withRequestTimeout(
+          "./api/source-file/" + encodeSitePath(metadata.path),
+          { method: "GET" },
+          "Downloading " + metadata.path,
+          async (response) => {
+            if (!response.ok) {
+              throw new Error("Could not read " + metadata.path + " (HTTP " + response.status + ").");
+            }
+            return response.arrayBuffer();
+          }
+        );
         if (bytes.byteLength !== metadata.size) {
           throw new Error("The downloaded file size did not match for " + metadata.path + ".");
         }
@@ -390,14 +431,15 @@
         const progress = 28 + (((copyIndex - 1) + ((index + 1) / uploadCount)) / copyCount) * 62;
         setProgress(progress,
           "Uploading file " + (index + 1) + " of " + uploadCount + " for copy " + copyIndex + " of " + copyCount + "...");
-        const response = await fetch(target.url, {
+        await withRequestTimeout(target.url, {
           method: target.method,
           headers: target.headers,
           body: file.bytes
+        }, "Uploading " + target.path, async (response) => {
+          if (!response.ok) {
+            throw new Error("Uploading " + target.path + " failed (HTTP " + response.status + ").");
+          }
         });
-        if (!response.ok) {
-          throw new Error("Uploading " + target.path + " failed (HTTP " + response.status + ").");
-        }
       }
 
       setProgress(92 + (copyIndex / copyCount) * 7,

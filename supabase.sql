@@ -129,6 +129,42 @@ drop policy if exists "users read own friendships" on public.friendships;
 create policy "users read own friendships" on public.friendships
   for select to authenticated using (auth.uid() = user_id);
 
+create table if not exists public.friend_presence (
+  session_id uuid primary key,
+  user_id uuid not null references auth.users(id) on delete cascade,
+  context text not null default 'Document',
+  game_id text,
+  game_name text,
+  party_room_code text,
+  party_id text,
+  party_status text,
+  updated_at timestamptz not null default now()
+);
+
+create index if not exists friend_presence_user_updated_idx
+  on public.friend_presence (user_id, updated_at desc);
+
+alter table public.friend_presence enable row level security;
+revoke all on public.friend_presence from anon, authenticated;
+grant select, insert, update, delete on public.friend_presence to authenticated;
+
+drop policy if exists "friends read presence" on public.friend_presence;
+create policy "friends read presence" on public.friend_presence
+  for select to authenticated
+  using (
+    auth.uid() = user_id
+    or exists (
+      select 1 from public.friendships
+      where user_id = auth.uid() and friend_id = friend_presence.user_id
+    )
+  );
+
+drop policy if exists "users manage own presence" on public.friend_presence;
+create policy "users manage own presence" on public.friend_presence
+  for all to authenticated
+  using (auth.uid() = user_id)
+  with check (auth.uid() = user_id);
+
 create or replace function public.send_friend_request(p_target_id uuid)
 returns uuid
 language plpgsql
@@ -240,6 +276,73 @@ create policy "party invites participants read" on public.party_invites
   for select to authenticated
   using (auth.uid() = sender_id or auth.uid() = recipient_id);
 
+create table if not exists public.party_join_requests (
+  id uuid primary key default gen_random_uuid(),
+  requester_id uuid not null references auth.users(id) on delete cascade,
+  host_id uuid not null references auth.users(id) on delete cascade,
+  room_code text not null references public.rooms(code) on delete cascade,
+  party_id text not null,
+  game_id text not null,
+  game_name text not null,
+  status text not null default 'pending' check (status in ('pending', 'accepted', 'declined', 'joined')),
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  constraint party_join_requests_not_self check (requester_id <> host_id),
+  constraint party_join_requests_unique unique (requester_id, host_id, party_id)
+);
+
+create index if not exists party_join_requests_host_pending_idx
+  on public.party_join_requests (host_id, created_at desc) where status = 'pending';
+create index if not exists party_join_requests_requester_idx
+  on public.party_join_requests (requester_id, created_at desc);
+
+alter table public.party_join_requests enable row level security;
+revoke all on public.party_join_requests from anon, authenticated;
+grant select on public.party_join_requests to authenticated;
+
+drop policy if exists "party join request participants read" on public.party_join_requests;
+create policy "party join request participants read" on public.party_join_requests
+  for select to authenticated
+  using (auth.uid() = requester_id or auth.uid() = host_id);
+
+create table if not exists public.party_action_cooldowns (
+  user_id uuid primary key references auth.users(id) on delete cascade,
+  last_action_at timestamptz
+);
+
+alter table public.party_action_cooldowns enable row level security;
+revoke all on public.party_action_cooldowns from anon, authenticated;
+
+create or replace function public.take_party_action_cooldown()
+returns void
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_last_action_at timestamptz;
+  v_wait_seconds integer;
+begin
+  if auth.uid() is null then raise exception 'Sign in to send party requests.'; end if;
+
+  insert into public.party_action_cooldowns (user_id, last_action_at)
+  values (auth.uid(), null)
+  on conflict (user_id) do nothing;
+
+  select last_action_at into v_last_action_at
+    from public.party_action_cooldowns
+    where user_id = auth.uid()
+    for update;
+
+  if v_last_action_at is not null and v_last_action_at > now() - interval '10 seconds' then
+    v_wait_seconds := ceil(extract(epoch from (v_last_action_at + interval '10 seconds' - now())))::integer;
+    raise exception 'Please wait % seconds before sending another party request.', v_wait_seconds;
+  end if;
+
+  update public.party_action_cooldowns set last_action_at = now() where user_id = auth.uid();
+end;
+$$;
+
 create or replace function public.send_party_invite(
   p_target_id uuid,
   p_room_code text,
@@ -272,6 +375,8 @@ begin
     raise exception 'Only the signed-in party host can invite to an active lobby.';
   end if;
 
+  perform public.take_party_action_cooldown();
+
   insert into public.party_invites
     (sender_id, recipient_id, room_code, party_id, game_id, game_name, status, created_at)
   values (
@@ -286,6 +391,135 @@ begin
         created_at = now()
   returning id into v_invite_id;
   return v_invite_id;
+end;
+$$;
+
+create or replace function public.send_party_join_request(
+  p_host_id uuid,
+  p_room_code text,
+  p_party_id text
+)
+returns uuid
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_state jsonb;
+  v_request_id uuid;
+  v_room_owner text;
+  v_max_players integer;
+begin
+  if auth.uid() is null then raise exception 'Sign in to request to join a party.'; end if;
+  if p_host_id is null or p_host_id = auth.uid() then raise exception 'Choose another account.'; end if;
+  if not exists (
+    select 1 from public.friendships
+    where user_id = auth.uid() and friend_id = p_host_id
+  ) then raise exception 'You can only request to join a friend.'; end if;
+
+  select state, owner_id into v_state, v_room_owner
+    from public.rooms where code = upper(trim(p_room_code));
+  if v_state is null then raise exception 'The shared room no longer exists.'; end if;
+  if v_state #>> '{party,id}' is distinct from p_party_id
+     or v_state #>> '{party,status}' is distinct from 'lobby'
+     or v_state #>> '{party,hostId}' is distinct from v_room_owner
+     or v_state #>> '{party,hostAccountId}' is distinct from p_host_id::text then
+    raise exception 'That friend is not hosting an active party lobby.';
+  end if;
+
+  if coalesce(v_state #>> '{party,maxPlayers}', '') ~ '^[0-9]+$' then
+    v_max_players := (v_state #>> '{party,maxPlayers}')::integer;
+  else
+    v_max_players := 0;
+  end if;
+  if v_max_players > 0
+     and jsonb_array_length(coalesce(v_state #> '{party,members}', '[]'::jsonb)) >= v_max_players then
+    raise exception 'That party is full.';
+  end if;
+
+  perform public.take_party_action_cooldown();
+
+  insert into public.party_join_requests as existing
+    (requester_id, host_id, room_code, party_id, game_id, game_name, status, created_at, updated_at)
+  values (
+    auth.uid(), p_host_id, upper(trim(p_room_code)), p_party_id,
+    v_state #>> '{party,gameId}', v_state #>> '{party,gameName}', 'pending', now(), now()
+  )
+  on conflict (requester_id, host_id, party_id) do update
+    set room_code = excluded.room_code,
+        game_id = excluded.game_id,
+        game_name = excluded.game_name,
+        status = 'pending',
+        created_at = now(),
+        updated_at = now()
+    where existing.status = 'declined'
+  returning id into v_request_id;
+
+  if v_request_id is null then raise exception 'A party request is already pending or accepted.'; end if;
+  return v_request_id;
+end;
+$$;
+
+create or replace function public.respond_party_join_request(p_request_id uuid, p_accept boolean)
+returns void
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_request public.party_join_requests%rowtype;
+  v_state jsonb;
+  v_max_players integer;
+begin
+  if auth.uid() is null then raise exception 'Sign in to respond to party requests.'; end if;
+  select * into v_request from public.party_join_requests
+    where id = p_request_id and host_id = auth.uid() and status = 'pending'
+    for update;
+  if not found then raise exception 'This party request is no longer available.'; end if;
+
+  if p_accept then
+    if not exists (
+      select 1 from public.friendships
+      where user_id = auth.uid() and friend_id = v_request.requester_id
+    ) then raise exception 'You are no longer friends with this person.'; end if;
+
+    select state into v_state from public.rooms where code = v_request.room_code;
+    if v_state is null
+       or v_state #>> '{party,id}' is distinct from v_request.party_id
+       or v_state #>> '{party,status}' is distinct from 'lobby'
+       or v_state #>> '{party,hostAccountId}' is distinct from auth.uid()::text then
+      raise exception 'This party is no longer accepting players.';
+    end if;
+
+    if coalesce(v_state #>> '{party,maxPlayers}', '') ~ '^[0-9]+$' then
+      v_max_players := (v_state #>> '{party,maxPlayers}')::integer;
+    else
+      v_max_players := 0;
+    end if;
+    if v_max_players > 0
+       and jsonb_array_length(coalesce(v_state #> '{party,members}', '[]'::jsonb)) >= v_max_players then
+      raise exception 'This party is full.';
+    end if;
+
+    update public.party_join_requests set status = 'accepted', updated_at = now() where id = v_request.id;
+  else
+    update public.party_join_requests set status = 'declined', updated_at = now() where id = v_request.id;
+  end if;
+end;
+$$;
+
+create or replace function public.complete_party_join_request(p_request_id uuid)
+returns void
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+begin
+  if auth.uid() is null then raise exception 'Sign in to join a party.'; end if;
+  update public.party_join_requests
+    set status = 'joined', updated_at = now()
+    where id = p_request_id and requester_id = auth.uid() and status = 'accepted';
+  if not found then raise exception 'This party request was not accepted or is no longer available.'; end if;
 end;
 $$;
 
@@ -334,10 +568,17 @@ revoke all on function public.send_friend_request(uuid) from public;
 revoke all on function public.respond_friend_request(uuid, boolean) from public;
 revoke all on function public.remove_friend(uuid) from public;
 revoke all on function public.send_party_invite(uuid, text, text) from public;
+revoke all on function public.take_party_action_cooldown() from public;
+revoke all on function public.send_party_join_request(uuid, text, text) from public;
+revoke all on function public.respond_party_join_request(uuid, boolean) from public;
+revoke all on function public.complete_party_join_request(uuid) from public;
 revoke all on function public.respond_party_invite(uuid, boolean) from public;
 grant execute on function public.send_friend_request(uuid) to authenticated;
 grant execute on function public.respond_friend_request(uuid, boolean) to authenticated;
 grant execute on function public.remove_friend(uuid) to authenticated;
 grant execute on function public.send_party_invite(uuid, text, text) to authenticated;
+grant execute on function public.send_party_join_request(uuid, text, text) to authenticated;
+grant execute on function public.respond_party_join_request(uuid, boolean) to authenticated;
+grant execute on function public.complete_party_join_request(uuid) to authenticated;
 grant execute on function public.respond_party_invite(uuid, boolean) to authenticated;
 

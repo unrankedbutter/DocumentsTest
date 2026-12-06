@@ -5832,6 +5832,8 @@
 
   let linkgenGenerating = false;
   let linkgenBridgeReady = false;
+  let linkgenBridgeError = "";
+  let linkgenBridgeTimer = null;
   let linkgenRequestId = "";
   let linkgenRequestedCount = 0;
   let linkgenCompletedCount = 0;
@@ -5859,10 +5861,10 @@
       status.classList.remove("error");
       status.textContent = "Sign in to your Docs account to generate links.";
     } else if (!linkgenBridgeReady) {
-      status.classList.remove("error");
-      status.textContent = getLinkgenBridgeUrl()
+      status.classList.toggle("error", Boolean(linkgenBridgeError));
+      status.textContent = linkgenBridgeError || (getLinkgenBridgeUrl()
         ? "Connecting to the link generator..."
-        : "The link generator service is not configured for this site.";
+        : "The link generator service is not configured for this site.");
     } else if (status.textContent === "Sign in to your Docs account to generate links." ||
                status.textContent === "Connecting to the link generator...") {
       status.textContent = "";
@@ -5884,6 +5886,14 @@
     const bridgeUrl = getLinkgenBridgeUrl();
     if (!frame || !bridgeUrl || event.source !== frame.contentWindow || event.origin !== bridgeUrl.origin) return;
     const data = event.data;
+    if (data && data.type === "paperdocs-linkgen-ready") {
+      clearTimeout(linkgenBridgeTimer);
+      linkgenBridgeTimer = null;
+      linkgenBridgeReady = true;
+      linkgenBridgeError = "";
+      updateLinkgenControls();
+      return;
+    }
     if (!data || data.requestId !== linkgenRequestId) return;
     const view = $("#linkgenView");
     const status = view && view.querySelector("#linkgenStatus");
@@ -6047,10 +6057,17 @@
         }
       } else if (frame && !frame.src) {
         frame.addEventListener("load", () => {
-          linkgenBridgeReady = true;
+          linkgenBridgeReady = false;
+          linkgenBridgeError = "";
           sendLinkgenAuth();
           updateLinkgenControls();
-        });
+          clearTimeout(linkgenBridgeTimer);
+          linkgenBridgeTimer = setTimeout(() => {
+            if (linkgenBridgeReady) return;
+            linkgenBridgeError = "The link generator did not respond. Reload Docs and try again.";
+            updateLinkgenControls();
+          }, 15000);
+        }, { once: true });
         frame.src = bridgeUrl.href;
       }
       container.dataset.linkgenBound = "true";
@@ -6166,6 +6183,29 @@
     toast("Joined " + game.name + " with your friend");
   }
 
+  async function joinPartyFromRequest(request) {
+    if (!window.PaperDocsAuth || !window.PaperDocsAuth.user) {
+      throw new Error("Sign in before joining a party.");
+    }
+    if (!collab) throw new Error("Party joining is unavailable.");
+    let game = gameById(request.game_id);
+    if (!game) {
+      await refreshGameRegistry();
+      game = gameById(request.game_id);
+    }
+    if (!game) throw new Error("That game is no longer installed in this library.");
+    if (!request.room_code || !request.party_id) throw new Error("This party request is missing its party details.");
+    await joinSharedRoom(request.room_code);
+    await collab.joinParty();
+    try {
+      await window.PaperDocsFriends.completePartyJoinRequest(request.id);
+    } catch (error) {
+      await collab.leaveParty();
+      throw error;
+    }
+    openGamePlayer(game);
+    toast("Joined " + game.name + " with your friend");
+  }
   /* ------------------------------------------------------------ games tab */
   function openGamesTab() {
     if (!activeDoc) return;
@@ -6215,13 +6255,18 @@
       } else if (pageType === "help") {
         renderHelpPage(element);
       } else if (pageType === "friends" && window.PaperDocsFriends) {
-        window.PaperDocsFriends.render(element, { onJoinPartyInvite: joinPartyFromInvite });
+        window.PaperDocsFriends.render(element, {
+          onJoinPartyInvite: joinPartyFromInvite,
+          onJoinPartyRequest: joinPartyFromRequest,
+          activeParty: activePartyFriendContext()
+        });
       } else if (pageType === "passwords" && window.PaperDocsVault) {
         window.PaperDocsVault.render(element);
       } else if (window.PaperDocsPages) {
         window.PaperDocsPages.render(element, pageType);
       }
     }
+    updateFriendsActivity();
   }
 
   function isGameFavorite(id) {
@@ -6427,6 +6472,43 @@
     if (!collab || !collab.session || !collab.room) return null;
     const room = collab.room();
     return room && room.party ? room.party : null;
+  }
+
+  function activePartyFriendContext() {
+    const party = currentParty();
+    const user = window.PaperDocsAuth && window.PaperDocsAuth.user;
+    if (!party || party.status !== "lobby" || !collab || !collab.session ||
+        collab.session.role !== "owner" || !user || party.hostAccountId !== user.id) return null;
+    return { roomCode: collab.session.code, partyId: party.id };
+  }
+
+  function updateFriendsActivity() {
+    if (!window.PaperDocsFriends) return;
+    const activeGame = gamePlayer && !gamePlayer.hidden && activePartyGameId
+      ? gameById(activePartyGameId)
+      : null;
+    const activeTab = getActiveTab();
+    const pageType = activeTab && activeTab.type || "doc";
+    const party = currentParty();
+    const user = window.PaperDocsAuth && window.PaperDocsAuth.user;
+    const room = collab && collab.session;
+    const canAcceptRequests = Boolean(party && party.status === "lobby" && room &&
+      room.role === "owner" && user && party.hostAccountId === user.id);
+    const gameId = activeGame ? activeGame.id : (party ? party.gameId : "");
+    const gameName = activeGame ? activeGame.name : (party ? party.gameName : "");
+    const context = activeGame
+      ? "Playing " + activeGame.name
+      : pageType === "games"
+        ? "Games"
+        : (UTILITY_PAGES[pageType] && UTILITY_PAGES[pageType].title) || "Document";
+    window.PaperDocsFriends.setActivity({
+      context,
+      gameId,
+      gameName,
+      partyRoomCode: canAcceptRequests ? room.code : "",
+      partyId: canAcceptRequests ? party.id : "",
+      partyStatus: canAcceptRequests ? party.status : ""
+    });
   }
 
   function partySelf(party) {
@@ -6768,6 +6850,7 @@
     updateGamePartyControls();
     renderPartyBar();
     syncPartyContext();
+    updateFriendsActivity();
   }
 
   function openGamePlayer(game) {
@@ -6790,6 +6873,7 @@
     closeRightPanel();
     updateGamePartyControls();
     renderPartyBar();
+    updateFriendsActivity();
     setTimeout(() => {
       try { gameFrame.focus(); } catch (error) { /* ignore */ }
       syncPartyContext(true);
@@ -6807,6 +6891,7 @@
     gameFrame.src = "about:blank";
     activePartyGameId = null;
     lastGamePartySent = "";
+    updateFriendsActivity();
     if (partyBar) {
       partyBar.hidden = true;
       partyBar.innerHTML = "";
@@ -6894,6 +6979,7 @@
   window.addEventListener("paperdocs:auth", () => {
     sendLinkgenAuth();
     updateLinkgenControls();
+    updateFriendsActivity();
   });
   window.PaperDocsOpenPage = (type) => type === "games"
     ? openGamesTab()

@@ -94,10 +94,11 @@ The sign-in feature uses Supabase Auth password accounts with an internal alias 
 
 ### Friends, party invitations, and the password vault
 
-- Use `#friends` to search public display names, send or respond to friend requests, remove friends, and accept direct party invitations. The signed-in profile avatar opens `#profile`; use `#settings` to customize the browser tab appearance and moving page grid, manage local game favorites/recent history, and review account and privacy settings.
-- A party host can invite accepted friends from the party bar. Room-link sharing remains available as a fallback. Friend and invite records are restricted to their participants and are written through authenticated Supabase functions.
+- Use `#friends` to search public display names, send or respond to friend requests, remove friends, and see which accepted friends are online and what game or Docs section they are using. Activity is visible only to accepted friends.
+- Request to join a friend's open party from their Friends row, or invite a friend to your own open party. Party invitations and join requests have a shared 10-second cooldown; the server enforces it across tabs and devices. Room-link sharing remains available as a fallback.
+- Friend, presence, and party-request records are restricted to their participants and are written through authenticated Supabase functions. The signed-in profile avatar opens `#profile`; use `#settings` to customize the browser tab appearance and moving page grid, manage local game favorites/recent history, and review account and privacy settings.
 - Use `#passwords` for an optional local vault. Choose a separate vault access code (at least 8 characters); entries are encrypted in the browser with PBKDF2-derived AES-GCM keys and stored only in this browser. The access code is never stored, and the vault does not sync. After a successful sign-in, the Docs account password is held in memory for up to five minutes until the vault is unlocked, then saved encrypted in its preset entry. Losing the access code means the entries cannot be recovered.
-- Use the latest [`supabase.sql`](supabase.sql) in your Supabase SQL editor for these features. Friends and party invitations do not work until the schema is applied and the user is signed in. The vault requires a modern browser with Web Crypto, served from HTTPS or localhost.
+- Use the latest [`supabase.sql`](supabase.sql) in your Supabase SQL editor for these features. Friends, online presence, and party requests do not work until the schema is applied and the user is signed in. The vault requires a modern browser with Web Crypto, served from HTTPS or localhost.
 
 ## Games and Party Mode
 

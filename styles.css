@@ -5653,6 +5653,18 @@ html.hub-grid-static .app.games-view #page { animation: none; }
   background: #fff;
 }
 .friend-row .friend-avatar { flex-basis: 40px; width: 40px; height: 40px; font-size: 19px; }
+.friend-avatar.is-online { position: relative; }
+.friend-avatar.is-online::after {
+  content: "";
+  position: absolute;
+  right: -2px;
+  bottom: -2px;
+  width: 11px;
+  height: 11px;
+  border: 2px solid #fff;
+  border-radius: 50%;
+  background: #188038;
+}
 .friend-row-copy { display: grid; flex: 1; min-width: 0; gap: 3px; }
 .friend-row-copy strong { color: #202124; font-size: 13px; font-weight: 600; overflow-wrap: anywhere; }
 .friend-row-copy span { color: #70757a; font-size: 11px; }

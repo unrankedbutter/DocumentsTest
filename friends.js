@@ -11,11 +11,24 @@
   };
   let activeContainer = null;
   let joinInviteHandler = null;
+  let joinRequestHandler = null;
+  let activePartyContext = null;
   let selectedSection = "friends";
   let searchTimer = null;
+  let friendsRefreshTimer = null;
+  let partyCooldownTimer = null;
+  let presenceTimer = null;
+  let presenceUserId = "";
+  let presenceErrorShown = false;
+  let presenceActivity = { context: "Document", gameId: "", gameName: "", partyRoomCode: "", partyId: "", partyStatus: "" };
   let snapshotVersion = 0;
   let searchVersion = 0;
   const delegatedContainers = new WeakSet();
+  const PRESENCE_HEARTBEAT_MS = 20000;
+  const PRESENCE_ONLINE_MS = 90000;
+  const PARTY_ACTION_COOLDOWN_MS = 10000;
+  const PARTY_ACTION_COOLDOWN_KEY = "paperdocs.partyActionCooldownUntil.v1";
+  const PRESENCE_SESSION_KEY = "paperdocs.friendPresenceSession.v1";
 
   function auth() {
     return window.PaperDocsAuth || null;
@@ -28,6 +41,139 @@
     }
     if (!account.user) throw new Error("Sign in to use Friends.");
     return { client: account.client, user: account.user };
+  }
+
+  function presenceSessionId(userId) {
+    const key = PRESENCE_SESSION_KEY + "." + String(userId || "anonymous");
+    try {
+      let id = sessionStorage.getItem(key);
+      if (!id) {
+        id = crypto.randomUUID();
+        sessionStorage.setItem(key, id);
+      }
+      return id;
+    } catch (error) {
+      return crypto.randomUUID();
+    }
+  }
+
+  function partyCooldownRemaining() {
+    try {
+      return Math.max(0, Number(localStorage.getItem(PARTY_ACTION_COOLDOWN_KEY) || 0) - Date.now());
+    } catch (error) {
+      return 0;
+    }
+  }
+
+  function updatePartyCooldownButtons() {
+    if (!activeContainer) return;
+    const remaining = partyCooldownRemaining();
+    const seconds = Math.ceil(remaining / 1000);
+    activeContainer.querySelectorAll("[data-party-cooldown-label]").forEach((control) => {
+      const baseLabel = control.dataset.partyCooldownLabel;
+      const busy = control.dataset.partyCooldownBusy === "true";
+      control.disabled = busy || remaining > 0;
+      control.textContent = remaining > 0 ? baseLabel + " (" + seconds + "s)" : baseLabel;
+    });
+  }
+
+  function markPartyAction() {
+    const until = Date.now() + PARTY_ACTION_COOLDOWN_MS;
+    try {
+      localStorage.setItem(PARTY_ACTION_COOLDOWN_KEY, String(until));
+    } catch (error) {
+      console.warn("Could not save the party action cooldown locally.", error);
+    }
+    updatePartyCooldownButtons();
+    clearInterval(partyCooldownTimer);
+    partyCooldownTimer = setInterval(() => {
+      updatePartyCooldownButtons();
+      if (!partyCooldownRemaining()) {
+        clearInterval(partyCooldownTimer);
+        partyCooldownTimer = null;
+      }
+    }, 250);
+  }
+
+  function assertPartyActionAvailable() {
+    const remaining = partyCooldownRemaining();
+    if (remaining > 0) {
+      throw new Error("Please wait " + Math.ceil(remaining / 1000) + " seconds before sending another party request.");
+    }
+  }
+
+  async function publishPresence() {
+    const account = auth();
+    if (!account || !account.configured || !account.client || !account.user) return;
+    presenceUserId = account.user.id;
+    const row = {
+      session_id: presenceSessionId(account.user.id),
+      user_id: account.user.id,
+      context: presenceActivity.context,
+      game_id: presenceActivity.gameId || null,
+      game_name: presenceActivity.gameName || null,
+      party_room_code: presenceActivity.partyRoomCode || null,
+      party_id: presenceActivity.partyId || null,
+      party_status: presenceActivity.partyStatus || null,
+      updated_at: new Date().toISOString()
+    };
+    try {
+      const result = await account.client.from("friend_presence").upsert(row, { onConflict: "session_id" });
+      if (result.error) throw result.error;
+    } catch (error) {
+      if (!presenceErrorShown) {
+        presenceErrorShown = true;
+        console.warn("Could not update friend presence. Run the latest supabase.sql to enable online status.", error);
+      }
+      if (activeContainer) setStatus("Online status needs the latest supabase.sql schema.", true);
+      return;
+    }
+    presenceErrorShown = false;
+  }
+
+  async function removePresence(userId = presenceUserId) {
+    const account = auth();
+    if (!account || !account.client || !account.user || account.user.id !== userId || !userId) return;
+    try {
+      const result = await account.client.from("friend_presence").delete()
+        .eq("session_id", presenceSessionId(userId))
+        .eq("user_id", userId);
+      if (result.error) throw result.error;
+    } catch (error) {
+      if (!presenceErrorShown) {
+        presenceErrorShown = true;
+        console.warn("Could not clear this Docs tab's friend presence.", error);
+      }
+    }
+    if (presenceUserId === userId) presenceUserId = "";
+  }
+
+  function startPresenceHeartbeat() {
+    const account = auth();
+    if (!account || !account.configured || !account.client || !account.user) {
+      clearInterval(presenceTimer);
+      presenceTimer = null;
+      presenceUserId = "";
+      return;
+    }
+    presenceUserId = account.user.id;
+    if (presenceTimer) return;
+    void publishPresence();
+    presenceTimer = setInterval(() => void publishPresence(), PRESENCE_HEARTBEAT_MS);
+  }
+
+  function setActivity(activity = {}) {
+    const next = {
+      context: String(activity.context || "Document").slice(0, 60),
+      gameId: String(activity.gameId || "").slice(0, 120),
+      gameName: String(activity.gameName || "").slice(0, 120),
+      partyRoomCode: String(activity.partyRoomCode || "").trim().toUpperCase().slice(0, 12),
+      partyId: String(activity.partyId || "").slice(0, 120),
+      partyStatus: String(activity.partyStatus || "").slice(0, 24)
+    };
+    if (Object.keys(next).every((key) => next[key] === presenceActivity[key])) return;
+    presenceActivity = next;
+    void publishPresence();
   }
 
   function unwrap(result) {
@@ -52,31 +198,56 @@
 
   async function loadSnapshot() {
     const { client, user } = signedInClient();
-    const [friendRows, incomingRows, outgoingRows, incomingPartyRows, outgoingPartyRows] = await Promise.all([
+    const [friendRows, incomingRows, outgoingRows, incomingPartyRows, outgoingPartyRows, incomingJoinRows, outgoingJoinRows] = await Promise.all([
       client.from("friendships").select("friend_id,created_at").eq("user_id", user.id).order("created_at", { ascending: false }),
       client.from("friend_requests").select("id,sender_id,recipient_id,created_at").eq("recipient_id", user.id).eq("status", "pending").order("created_at", { ascending: false }),
       client.from("friend_requests").select("id,sender_id,recipient_id,created_at").eq("sender_id", user.id).eq("status", "pending").order("created_at", { ascending: false }),
       client.from("party_invites").select("id,sender_id,recipient_id,room_code,party_id,game_id,game_name,created_at").eq("recipient_id", user.id).eq("status", "pending").order("created_at", { ascending: false }),
-      client.from("party_invites").select("id,sender_id,recipient_id,room_code,party_id,game_id,game_name,created_at").eq("sender_id", user.id).eq("status", "pending").order("created_at", { ascending: false })
+      client.from("party_invites").select("id,sender_id,recipient_id,room_code,party_id,game_id,game_name,created_at").eq("sender_id", user.id).eq("status", "pending").order("created_at", { ascending: false }),
+      client.from("party_join_requests").select("id,requester_id,host_id,room_code,party_id,game_id,game_name,status,created_at").eq("host_id", user.id).eq("status", "pending").order("created_at", { ascending: false }),
+      client.from("party_join_requests").select("id,requester_id,host_id,room_code,party_id,game_id,game_name,status,created_at").eq("requester_id", user.id).order("created_at", { ascending: false }).limit(20)
     ]);
     const friends = unwrap(friendRows);
     const incoming = unwrap(incomingRows);
     const outgoing = unwrap(outgoingRows);
     const incomingParties = unwrap(incomingPartyRows);
     const outgoingParties = unwrap(outgoingPartyRows);
+    const incomingJoinRequests = unwrap(incomingJoinRows);
+    const outgoingJoinRequests = unwrap(outgoingJoinRows);
+    const friendIds = friends.map((row) => row.friend_id);
+    const presenceRows = friendIds.length
+      ? unwrap(await client.from("friend_presence")
+        .select("user_id,context,game_id,game_name,party_room_code,party_id,party_status,updated_at")
+        .in("user_id", friendIds)
+        .gt("updated_at", new Date(Date.now() - PRESENCE_ONLINE_MS).toISOString())
+        .order("updated_at", { ascending: false }))
+      : [];
+    const presenceByUser = new Map();
+    presenceRows.forEach((row) => {
+      if (!presenceByUser.has(row.user_id)) presenceByUser.set(row.user_id, row);
+    });
     const profileMap = await profilesFor(client, [
-      ...friends.map((row) => row.friend_id),
+      ...friendIds,
       ...incoming.map((row) => row.sender_id),
       ...outgoing.map((row) => row.recipient_id),
       ...incomingParties.map((row) => row.sender_id),
-      ...outgoingParties.map((row) => row.recipient_id)
+      ...outgoingParties.map((row) => row.recipient_id),
+      ...incomingJoinRequests.map((row) => row.requester_id),
+      ...outgoingJoinRequests.map((row) => row.host_id)
     ]);
     return {
-      friends: friends.map((row) => ({ ...profileMap.get(row.friend_id), id: row.friend_id, createdAt: row.created_at })),
+      friends: friends.map((row) => ({
+        ...profileMap.get(row.friend_id),
+        id: row.friend_id,
+        createdAt: row.created_at,
+        presence: presenceByUser.get(row.friend_id) || null
+      })),
       incoming: incoming.map((row) => ({ ...profileMap.get(row.sender_id), id: row.id, userId: row.sender_id, createdAt: row.created_at })),
       outgoing: outgoing.map((row) => ({ ...profileMap.get(row.recipient_id), id: row.id, userId: row.recipient_id, createdAt: row.created_at })),
       incomingParties: incomingParties.map((row) => ({ ...profileMap.get(row.sender_id), ...row, username: profileMap.get(row.sender_id)?.username || "A friend" })),
-      outgoingParties: outgoingParties.map((row) => ({ ...profileMap.get(row.recipient_id), ...row, username: profileMap.get(row.recipient_id)?.username || "A friend" }))
+      outgoingParties: outgoingParties.map((row) => ({ ...profileMap.get(row.recipient_id), ...row, username: profileMap.get(row.recipient_id)?.username || "A friend" })),
+      incomingJoinRequests: incomingJoinRequests.map((row) => ({ ...profileMap.get(row.requester_id), ...row, username: profileMap.get(row.requester_id)?.username || "A friend" })),
+      outgoingJoinRequests: outgoingJoinRequests.map((row) => ({ ...profileMap.get(row.host_id), ...row, username: profileMap.get(row.host_id)?.username || "A friend" }))
     };
   }
 
@@ -116,6 +287,7 @@
   }
 
   async function sendPartyInvite(targetId, roomCode, partyId) {
+    assertPartyActionAvailable();
     const { client } = signedInClient();
     const result = await client.rpc("send_party_invite", {
       p_target_id: targetId,
@@ -123,7 +295,38 @@
       p_party_id: partyId
     });
     if (result.error) unwrap(result);
+    markPartyAction();
     return result.data;
+  }
+
+  async function sendPartyJoinRequest(hostId, roomCode, partyId) {
+    assertPartyActionAvailable();
+    const { client } = signedInClient();
+    const result = await client.rpc("send_party_join_request", {
+      p_host_id: hostId,
+      p_room_code: roomCode,
+      p_party_id: partyId
+    });
+    if (result.error) unwrap(result);
+    markPartyAction();
+    return result.data;
+  }
+
+  async function respondPartyJoinRequest(requestId, accept) {
+    const { client } = signedInClient();
+    const result = await client.rpc("respond_party_join_request", {
+      p_request_id: requestId,
+      p_accept: Boolean(accept)
+    });
+    if (result.error) unwrap(result);
+  }
+
+  async function completePartyJoinRequest(requestId) {
+    const { client } = signedInClient();
+    const result = await client.rpc("complete_party_join_request", {
+      p_request_id: requestId
+    });
+    if (result.error) unwrap(result);
   }
 
   async function respondPartyInvite(inviteId, accept) {
@@ -175,15 +378,34 @@
     status.classList.toggle("is-error", Boolean(isError));
   }
 
+  function friendActivityText(profile) {
+    if (profile.presence === undefined) return "Docs profile";
+    if (!profile.presence) return "Offline";
+    const presence = profile.presence;
+    if (presence.party_status === "lobby" && presence.game_name) {
+      return "Online · Hosting " + presence.game_name;
+    }
+    if (presence.game_name) return "Online · Playing " + presence.game_name;
+    return "Online · " + (presence.context || "Using Docs");
+  }
+
   function createUserRow(profile, actionLabel, action, id) {
     const row = create("div", "friend-row");
-    row.appendChild(avatarNode(profile));
+    const avatar = avatarNode(profile);
+    if (profile.presence) avatar.classList.add("is-online");
+    row.appendChild(avatar);
     const copy = create("div", "friend-row-copy");
     copy.appendChild(create("strong", "", profile.username || "Unnamed profile"));
-    copy.appendChild(create("span", "", "Docs profile"));
+    copy.appendChild(create("span", "", friendActivityText(profile)));
     row.appendChild(copy);
     if (actionLabel) row.appendChild(button(actionLabel, "hub-button", action, id || profile.id));
     return row;
+  }
+
+  function cooldownButton(label, action, id) {
+    const control = button(label, "hub-button", action, id);
+    control.dataset.partyCooldownLabel = label;
+    return control;
   }
 
   function renderFriendsList(snapshot) {
@@ -195,7 +417,23 @@
         list.appendChild(create("p", "hub-empty", "No friends yet. Search for a display name above to send a request."));
       }
       snapshot.friends.forEach((friend) => {
-        const row = createUserRow(friend, "Remove", "remove", friend.id);
+        const row = createUserRow(friend);
+        const actions = create("div", "friend-row-actions");
+        if (friend.presence && friend.presence.party_status === "lobby" &&
+            friend.presence.party_room_code && friend.presence.party_id) {
+          actions.append(cooldownButton("Request to join", "request-party-join", friend.id));
+          row.dataset.roomCode = friend.presence.party_room_code;
+          row.dataset.partyId = friend.presence.party_id;
+          row.dataset.gameId = friend.presence.game_id || "";
+        }
+        if (activePartyContext && activePartyContext.roomCode && activePartyContext.partyId) {
+          const invite = cooldownButton("Invite to your party", "invite-to-party", friend.id);
+          invite.dataset.roomCode = activePartyContext.roomCode;
+          invite.dataset.partyId = activePartyContext.partyId;
+          actions.appendChild(invite);
+        }
+        actions.append(button("Remove", "hub-button", "remove", friend.id));
+        row.appendChild(actions);
         list.appendChild(row);
       });
     } else if (selectedSection === "requests") {
@@ -218,21 +456,44 @@
     } else {
       const all = [
         ...snapshot.incomingParties.map((invite) => ({ ...invite, incoming: true })),
-        ...snapshot.outgoingParties.map((invite) => ({ ...invite, incoming: false }))
+        ...snapshot.outgoingParties.map((invite) => ({ ...invite, incoming: false })),
+        ...snapshot.incomingJoinRequests.map((request) => ({ ...request, incoming: true, joinRequest: true })),
+        ...snapshot.outgoingJoinRequests.map((request) => ({ ...request, incoming: false, joinRequest: true }))
       ];
       if (!all.length) {
-        list.appendChild(create("p", "hub-empty", "Party invitations from friends will appear here."));
+        list.appendChild(create("p", "hub-empty", "Party invitations and join requests from friends will appear here."));
       }
       all.forEach((invite) => {
         const row = create("div", "friend-row party-invite-row");
         row.appendChild(avatarNode(invite));
         const copy = create("div", "friend-row-copy");
-        copy.appendChild(create("strong", "", invite.incoming
-          ? invite.username + " invited you to " + (invite.game_name || "a party")
-          : "Invite sent to " + invite.username));
-        copy.appendChild(create("span", "", invite.incoming ? "Join their party when you're ready." : "Waiting for a response"));
+        let title;
+        let detail;
+        if (invite.joinRequest && invite.incoming) {
+          title = invite.username + " wants to join your " + (invite.game_name || "party");
+          detail = "Accept to let them join your party.";
+        } else if (invite.joinRequest) {
+          title = "Request to join " + invite.username + "'s " + (invite.game_name || "party");
+          detail = invite.status === "accepted" ? "Your request was accepted." :
+            invite.status === "joined" ? "You joined this party." :
+            invite.status === "declined" ? "Your request was declined." : "Waiting for a response.";
+        } else {
+          title = invite.incoming
+            ? invite.username + " invited you to " + (invite.game_name || "a party")
+            : "Invite sent to " + invite.username;
+          detail = invite.incoming ? "Join their party when you're ready." : "Waiting for a response.";
+        }
+        copy.appendChild(create("strong", "", title));
+        copy.appendChild(create("span", "", detail));
         row.appendChild(copy);
-        if (invite.incoming) {
+        if (invite.joinRequest && invite.incoming) {
+          const actions = create("div", "friend-row-actions");
+          actions.append(button("Accept", "hub-button primary", "accept-party-request", invite.id));
+          actions.append(button("Decline", "hub-button", "decline-party-request", invite.id));
+          row.appendChild(actions);
+        } else if (invite.joinRequest && !invite.incoming && invite.status === "accepted") {
+          row.appendChild(button("Join party", "hub-button primary", "join-requested-party", invite.id));
+        } else if (!invite.joinRequest && invite.incoming) {
           const actions = create("div", "friend-row-actions");
           actions.append(button("Join party", "hub-button primary", "accept-party", invite.id));
           actions.append(button("Decline", "hub-button", "decline-party", invite.id));
@@ -241,30 +502,35 @@
         row.dataset.roomCode = invite.room_code || "";
         row.dataset.partyId = invite.party_id || "";
         row.dataset.gameId = invite.game_id || "";
+        row.dataset.joinRequest = invite.joinRequest ? "true" : "false";
         list.appendChild(row);
       });
     }
+    updatePartyCooldownButtons();
   }
 
-  async function refreshSnapshot() {
+  async function refreshSnapshot(options = {}) {
     const version = ++snapshotVersion;
     try {
-      setStatus("Loading your friends…");
+      if (!options.quiet) setStatus("Loading your friends…");
       const snapshot = await loadSnapshot();
       if (version !== snapshotVersion) return snapshot;
       renderFriendsList(snapshot);
-      setStatus("");
+      if (!options.quiet) setStatus("");
       return snapshot;
     } catch (error) {
       if (version !== snapshotVersion) return null;
-      renderFriendsList({ friends: [], incoming: [], outgoing: [], incomingParties: [], outgoingParties: [] });
+      renderFriendsList({ friends: [], incoming: [], outgoing: [], incomingParties: [], outgoingParties: [], incomingJoinRequests: [], outgoingJoinRequests: [] });
       setStatus(error.message || "Could not load Friends.", true);
       return null;
     }
   }
 
   async function runAction(action, id, row, control) {
-    if (control) control.disabled = true;
+    if (control) {
+      control.disabled = true;
+      if (control.dataset.partyCooldownLabel) control.dataset.partyCooldownBusy = "true";
+    }
     try {
       if (action === "accept-request") await respondFriendRequest(id, true);
       else if (action === "decline-request") await respondFriendRequest(id, false);
@@ -281,12 +547,49 @@
           party_id: inviteRow.dataset.partyId,
           game_id: inviteRow.dataset.gameId
         });
+      } else if (action === "accept-party-request" || action === "decline-party-request") {
+        await respondPartyJoinRequest(id, action === "accept-party-request");
+      } else if (action === "join-requested-party") {
+        const requestRow = row.closest(".party-invite-row");
+        if (!joinRequestHandler) throw new Error("Party joining is unavailable.");
+        await joinRequestHandler({
+          id,
+          room_code: requestRow.dataset.roomCode,
+          party_id: requestRow.dataset.partyId,
+          game_id: requestRow.dataset.gameId
+        });
       }
       await refreshSnapshot();
     } catch (error) {
       setStatus(error.message || "That action could not be completed.", true);
     } finally {
-      if (control && control.isConnected) control.disabled = false;
+      if (control && control.isConnected) {
+        control.dataset.partyCooldownBusy = "false";
+        control.disabled = false;
+        updatePartyCooldownButtons();
+      }
+    }
+  }
+
+  async function runPartySendAction(action, control, row) {
+    control.disabled = true;
+    control.dataset.partyCooldownBusy = "true";
+    try {
+      if (action === "request-party-join") {
+        await sendPartyJoinRequest(control.dataset.id, row.dataset.roomCode, row.dataset.partyId);
+        setStatus("Party join request sent. You can send another party request in 10 seconds.");
+      } else {
+        await sendPartyInvite(control.dataset.id, control.dataset.roomCode, control.dataset.partyId);
+        setStatus("Party invitation sent. You can send another party request in 10 seconds.");
+      }
+      await refreshSnapshot({ quiet: true });
+    } catch (error) {
+      setStatus(error.message || "Could not send the party request.", true);
+    } finally {
+      if (control.isConnected) {
+        control.dataset.partyCooldownBusy = "false";
+        updatePartyCooldownButtons();
+      }
     }
   }
 
@@ -350,6 +653,10 @@
         const target = event.target.closest("[data-friend-action]");
         if (!target) return;
         const action = target.dataset.friendAction;
+        if (action === "request-party-join" || action === "invite-to-party") {
+          await runPartySendAction(action, target, target.closest(".friend-row"));
+          return;
+        }
         if (action === "send-request") {
           target.disabled = true;
           try {
@@ -370,10 +677,14 @@
 
   function render(container, options = {}) {
     clearTimeout(searchTimer);
+    clearInterval(friendsRefreshTimer);
     snapshotVersion += 1;
     searchVersion += 1;
     activeContainer = container;
     joinInviteHandler = options.onJoinPartyInvite || null;
+    joinRequestHandler = options.onJoinPartyRequest || null;
+    activePartyContext = options.activeParty || null;
+    startPresenceHeartbeat();
     if (!container) return;
     if (!auth()?.user) {
       container.innerHTML =
@@ -386,7 +697,7 @@
     }
     container.innerHTML =
       '<div class="hub-shell friends-shell"><header class="hub-hero"><span class="hub-hero-icon mi" aria-hidden="true">group</span>' +
-      '<div><p class="hub-eyebrow">YOUR COMMUNITY</p><h1>Friends</h1><p>Find people by their Docs display name and invite them to play together.</p></div></header>' +
+      '<div><p class="hub-eyebrow">YOUR COMMUNITY</p><h1>Friends</h1><p>See who is online, what they are playing, and invite or request to join.</p></div></header>' +
       '<section class="hub-card friend-search-card"><label for="friendSearchInput">Find a friend</label>' +
       '<div class="friend-search-row"><input id="friendSearchInput" type="search" maxlength="24" placeholder="Search display names" autocomplete="off">' +
       '<button class="hub-button primary" type="button" id="friendSearchBtn">Search</button></div>' +
@@ -396,23 +707,49 @@
       '<div class="hub-tabs" role="tablist" aria-label="Friend sections">' +
       '<button type="button" data-friend-section="friends" role="tab" aria-selected="true">Friends</button>' +
       '<button type="button" data-friend-section="requests" role="tab" aria-selected="false">Requests</button>' +
-      '<button type="button" data-friend-section="invites" role="tab" aria-selected="false">Party invites</button></div>' +
+      '<button type="button" data-friend-section="invites" role="tab" aria-selected="false">Party activity</button></div>' +
       '<p class="hub-status" id="friendsStatus" role="status" aria-live="polite"></p><div id="friendsList" class="friend-list"></div></section>' +
-      '<p class="hub-footnote">Friend features require the latest <code>supabase.sql</code> schema and a signed-in account.</p></div>';
+      '<p class="hub-footnote">Online game and tab activity is visible only to your friends. Activity refreshes automatically. These features require the latest <code>supabase.sql</code> schema.</p></div>';
     bindPageEvents(container);
     container.querySelector("#friendsRefresh").addEventListener("click", refreshSnapshot);
     container.querySelectorAll("[data-friend-section]").forEach((tab) => {
       tab.classList.toggle("selected", tab.dataset.friendSection === selectedSection);
     });
     refreshSnapshot();
+    friendsRefreshTimer = setInterval(() => {
+      if (activeContainer === container && !container.hidden && document.visibilityState === "visible") {
+        refreshSnapshot({ quiet: true });
+      }
+    }, 15000);
   }
+
+  window.addEventListener("paperdocs:auth", () => {
+    startPresenceHeartbeat();
+    if (activeContainer && !activeContainer.hidden) refreshSnapshot({ quiet: true });
+  });
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "visible") {
+      startPresenceHeartbeat();
+      if (activeContainer && !activeContainer.hidden) refreshSnapshot({ quiet: true });
+    }
+  });
+  window.addEventListener("pagehide", () => {
+    if (presenceUserId) void removePresence(presenceUserId);
+  });
+  window.addEventListener("pageshow", startPresenceHeartbeat);
+  startPresenceHeartbeat();
 
   window.PaperDocsFriends = {
     render,
     loadSnapshot,
     getFriends: async () => (await loadSnapshot()).friends,
     sendPartyInvite,
+    sendPartyJoinRequest,
     respondPartyInvite,
+    respondPartyJoinRequest,
+    completePartyJoinRequest,
+    setActivity,
+    getPartyActionCooldownRemaining: partyCooldownRemaining,
     refresh: refreshSnapshot
   };
 })();

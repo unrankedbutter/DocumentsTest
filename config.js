@@ -14,5 +14,5 @@ window.PAPERDOCS_CONFIG = {
   // Shown in the share dialog and account panel.
   appName: "Docs",
   supportEmail: "",
-  linkgenBridgeUrl: "https://cozy-cottage-5959.here.now/?bridge=1"
+  linkgenBridgeUrl: "https://cozy-cottage-5959.here.now/?bridge=1&v=friend-presence-20261206"
 };
