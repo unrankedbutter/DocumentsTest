@@ -1330,6 +1330,9 @@
     page.style.width = dims.width + "px";
     page.style.minHeight = dims.height + "px";
     doc.style.minHeight = dims.height + "px";
+    $$(".app-hub-view").forEach((view) => {
+      view.style.minHeight = dims.height + "px";
+    });
     page.style.background = settings.background || "#ffffff";
     page.style.setProperty("--margin-top", margins.top + "px");
     page.style.setProperty("--margin-right", margins.right + "px");
