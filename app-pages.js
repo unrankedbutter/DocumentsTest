@@ -12,6 +12,10 @@
   const SETTINGS_KEY = "paperdocs.settings.v1";
   const TAB_APPEARANCES = {
     document: { title: "document", letter: "D", color: "#1a73e8" },
+    classroom: { title: "Google Classroom", favicon: "https://www.gstatic.com/classroom/ic_product_classroom_32.png" },
+    iready: { title: "i-Ready", favicon: "https://login.i-ready.com/favicon.ico" },
+    successmaker: { title: "SuccessMaker", favicon: "https://sm.savvas.com/sm/assets/images/favicon.ico" },
+    khan: { title: "Khan Academy", favicon: "https://www.khanacademy.org/favicon.ico" },
     notes: { title: "Study Notes", letter: "N", color: "#188038" },
     games: { title: "Games Library", letter: "G", color: "#7e57c2" }
   };
@@ -53,6 +57,10 @@
     if (!favicon) return;
     if (appearance === "document") {
       favicon.href = "favicon.svg";
+      return;
+    }
+    if (preset.favicon) {
+      favicon.href = preset.favicon;
       return;
     }
     const svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" rx="16" fill="' +
@@ -214,13 +222,17 @@
     const settings = readSettings();
 
     const appearance = node("section", "hub-card settings-card");
-    settingHeading(appearance, "APPEARANCE", "Browser tab", "Choose a neutral title and icon for this app in your browser tab.");
+    settingHeading(appearance, "APPEARANCE", "Browser tab", "Choose a browser-tab title and icon preset for this app.");
     const appearanceLabel = node("label", "settings-label", "Tab appearance");
     appearanceLabel.htmlFor = "settingsTabAppearance";
     const appearanceSelect = node("select", "settings-select");
     appearanceSelect.id = "settingsTabAppearance";
     [
-      ["document", "Document title · Docs"],
+      ["document", "Document · Docs"],
+      ["classroom", "Google Classroom"],
+      ["iready", "i-Ready"],
+      ["successmaker", "SuccessMaker"],
+      ["khan", "Khan Academy"],
       ["notes", "Study Notes"],
       ["games", "Games Library"]
     ].forEach(([value, label]) => {

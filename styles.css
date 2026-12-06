@@ -5260,7 +5260,7 @@ body, button, input, textarea, select { font-family: var(--ui-font); }
   background-position: 0 0;
   content: "";
   pointer-events: none;
-  animation: hubGridDrift 32s linear infinite;
+  animation: hubGridDrift 24s linear infinite;
 }
 .app-hub-view:not([hidden]) { display: block; }
 .app-hub-view[hidden] { display: none !important; }
@@ -5276,9 +5276,9 @@ body, button, input, textarea, select { font-family: var(--ui-font); }
 .vault-shell .hub-hero-icon { background: #fce8e6; color: #b3261e; }
 @keyframes hubGridDrift {
   0%, 100% { background-position: 0 0, 0 0; }
-  25% { background-position: 34px 0, 34px 0; }
-  50% { background-position: 34px 34px, 34px 34px; }
-  75% { background-position: 0 34px, 0 34px; }
+  25% { background-position: 0 34px, -34px 0; }
+  50% { background-position: 0 68px, -68px 0; }
+  75% { background-position: 0 34px, 34px 0; }
 }
 html.hub-grid-static .app-hub-view::before { animation: none; }
 .hub-hero {
