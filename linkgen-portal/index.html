@@ -161,12 +161,14 @@
 <body>
   <main>
     <h1>Temporary Docs copies</h1>
-    <p class="hint">Every generated copy is public and expires automatically 24 hours after publishing. Up to three copies can be generated per IP per hour.</p>
+    <p class="hint">Every generated copy is public and expires automatically 24 hours after publishing. Up to five copies can be generated per IP per hour.</p>
     <label for="copyCount">Number of copies</label>
     <select id="copyCount">
       <option value="1">1 copy</option>
       <option value="2">2 copies</option>
       <option value="3">3 copies</option>
+      <option value="4">4 copies</option>
+      <option value="5">5 copies</option>
     </select>
     <button id="generateButton" type="button">Generate 24-hour links</button>
     <p class="hint wait-note">Generating links may take a while. Keep this page open while the temporary sites are copied and published.</p>
@@ -472,8 +474,8 @@
       }
 
       const count = Number(countValue);
-      if (!Number.isInteger(count) || count < 1 || count > 3) {
-        showFailure("Choose between one and three copies.");
+      if (!Number.isInteger(count) || count < 1 || count > 5) {
+        showFailure("Choose between one and five copies.");
         activeBridgeRequestId = "";
         return;
       }

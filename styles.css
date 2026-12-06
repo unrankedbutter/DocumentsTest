@@ -5669,6 +5669,10 @@ html.hub-grid-static .app.games-view #page { animation: none; }
 .friend-row-copy strong { color: #202124; font-size: 13px; font-weight: 600; overflow-wrap: anywhere; }
 .friend-row-copy span { color: #70757a; font-size: 11px; }
 .friend-row-actions { display: flex; flex-wrap: wrap; gap: 7px; }
+.friend-party-banner { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.friend-party-banner > div { display: grid; gap: 4px; }
+.friend-party-banner strong { color: #202124; font-size: 13px; }
+.friend-party-banner span { color: #70757a; font-size: 11px; }
 .friend-row.is-pending { opacity: .72; }
 .hub-empty { margin: 8px 0; padding: 18px 12px; color: #70757a; font-size: 12px; line-height: 1.5; text-align: center; }
 .hub-empty.is-error { color: #b3261e; }
@@ -5750,6 +5754,7 @@ html.hub-grid-static .app.games-view #page { animation: none; }
   .friend-row { align-items: flex-start; flex-wrap: wrap; }
   .friend-row-copy { padding-top: 4px; }
   .friend-row-actions { width: 100%; justify-content: flex-end; }
+  .friend-party-banner { align-items: flex-start; flex-direction: column; }
   .vault-form-grid { grid-template-columns: 1fr; }
   .vault-account-password-form { grid-template-columns: 1fr; }
   .vault-field.wide { grid-column: auto; }

@@ -12,6 +12,9 @@
   let activeContainer = null;
   let joinInviteHandler = null;
   let joinRequestHandler = null;
+  let acceptPartyRequestHandler = null;
+  let inviteFriendHandler = null;
+  let endPartyHandler = null;
   let activePartyContext = null;
   let selectedSection = "friends";
   let searchTimer = null;
@@ -299,13 +302,13 @@
     return result.data;
   }
 
-  async function sendPartyJoinRequest(hostId, roomCode, partyId) {
+  async function sendPartyJoinRequest(hostId, roomCode = "", partyId = "") {
     assertPartyActionAvailable();
     const { client } = signedInClient();
     const result = await client.rpc("send_party_join_request", {
       p_host_id: hostId,
-      p_room_code: roomCode,
-      p_party_id: partyId
+      p_room_code: roomCode || null,
+      p_party_id: partyId || null
     });
     if (result.error) unwrap(result);
     markPartyAction();
@@ -317,6 +320,16 @@
     const result = await client.rpc("respond_party_join_request", {
       p_request_id: requestId,
       p_accept: Boolean(accept)
+    });
+    if (result.error) unwrap(result);
+  }
+
+  async function acceptPartyStartRequest(requestId, roomCode, partyId) {
+    const { client } = signedInClient();
+    const result = await client.rpc("accept_party_start_request", {
+      p_request_id: requestId,
+      p_room_code: roomCode,
+      p_party_id: partyId
     });
     if (result.error) unwrap(result);
   }
@@ -411,6 +424,8 @@
   function renderFriendsList(snapshot) {
     const list = activeContainer.querySelector("#friendsList");
     if (!list) return;
+    const partyBanner = activeContainer.querySelector("#friendPartyBanner");
+    if (partyBanner) partyBanner.hidden = !activePartyContext;
     list.replaceChildren();
     if (selectedSection === "friends") {
       if (!snapshot.friends.length) {
@@ -419,19 +434,22 @@
       snapshot.friends.forEach((friend) => {
         const row = createUserRow(friend);
         const actions = create("div", "friend-row-actions");
+        row.dataset.roomCode = "";
+        row.dataset.partyId = "";
+        row.dataset.gameId = "";
         if (friend.presence && friend.presence.party_status === "lobby" &&
             friend.presence.party_room_code && friend.presence.party_id) {
-          actions.append(cooldownButton("Request to join", "request-party-join", friend.id));
           row.dataset.roomCode = friend.presence.party_room_code;
           row.dataset.partyId = friend.presence.party_id;
           row.dataset.gameId = friend.presence.game_id || "";
         }
+        actions.append(cooldownButton("Request to join", "request-party-join", friend.id));
+        const invite = cooldownButton("Invite to party", "invite-to-party", friend.id);
         if (activePartyContext && activePartyContext.roomCode && activePartyContext.partyId) {
-          const invite = cooldownButton("Invite to your party", "invite-to-party", friend.id);
           invite.dataset.roomCode = activePartyContext.roomCode;
           invite.dataset.partyId = activePartyContext.partyId;
-          actions.appendChild(invite);
         }
+        actions.appendChild(invite);
         actions.append(button("Remove", "hub-button", "remove", friend.id));
         row.appendChild(actions);
         list.appendChild(row);
@@ -470,8 +488,12 @@
         let title;
         let detail;
         if (invite.joinRequest && invite.incoming) {
-          title = invite.username + " wants to join your " + (invite.game_name || "party");
-          detail = "Accept to let them join your party.";
+          title = invite.party_id
+            ? invite.username + " wants to join your " + (invite.game_name || "party")
+            : invite.username + " wants to start a party with you";
+          detail = invite.party_id
+            ? "Accept to let them join your party."
+            : "Accept to choose a game and create a party lobby for them to join.";
         } else if (invite.joinRequest) {
           title = "Request to join " + invite.username + "'s " + (invite.game_name || "party");
           detail = invite.status === "accepted" ? "Your request was accepted." :
@@ -537,6 +559,9 @@
       else if (action === "remove") {
         if (!window.confirm("Remove this friend?")) return;
         await removeFriend(id);
+      } else if (action === "end-party") {
+        if (!endPartyHandler) throw new Error("Ending the party is unavailable.");
+        await endPartyHandler();
       } else if (action === "decline-party") await respondPartyInvite(id, false);
       else if (action === "accept-party") {
         const inviteRow = row.closest(".party-invite-row");
@@ -547,8 +572,22 @@
           party_id: inviteRow.dataset.partyId,
           game_id: inviteRow.dataset.gameId
         });
-      } else if (action === "accept-party-request" || action === "decline-party-request") {
-        await respondPartyJoinRequest(id, action === "accept-party-request");
+      } else if (action === "accept-party-request") {
+        const requestRow = row.closest(".party-invite-row");
+        const request = {
+          id,
+          room_code: requestRow.dataset.roomCode,
+          party_id: requestRow.dataset.partyId,
+          game_id: requestRow.dataset.gameId
+        };
+        if (!request.party_id) {
+          if (!acceptPartyRequestHandler) throw new Error("Starting a party from this request is unavailable.");
+          await acceptPartyRequestHandler(request);
+        } else {
+          await respondPartyJoinRequest(id, true);
+        }
+      } else if (action === "decline-party-request") {
+        await respondPartyJoinRequest(id, false);
       } else if (action === "join-requested-party") {
         const requestRow = row.closest(".party-invite-row");
         if (!joinRequestHandler) throw new Error("Party joining is unavailable.");
@@ -577,9 +616,18 @@
     try {
       if (action === "request-party-join") {
         await sendPartyJoinRequest(control.dataset.id, row.dataset.roomCode, row.dataset.partyId);
-        setStatus("Party join request sent. You can send another party request in 10 seconds.");
+        setStatus(row.dataset.partyId
+          ? "Party join request sent. You can send another party request in 10 seconds."
+          : "Party request sent. If they accept, they can create a party for you to join.");
       } else {
-        await sendPartyInvite(control.dataset.id, control.dataset.roomCode, control.dataset.partyId);
+        if (control.dataset.roomCode && control.dataset.partyId) {
+          await sendPartyInvite(control.dataset.id, control.dataset.roomCode, control.dataset.partyId);
+        } else if (inviteFriendHandler) {
+          const sent = await inviteFriendHandler(control.dataset.id);
+          if (sent === false) return;
+        } else {
+          throw new Error("Start a party before inviting this friend.");
+        }
         setStatus("Party invitation sent. You can send another party request in 10 seconds.");
       }
       await refreshSnapshot({ quiet: true });
@@ -683,6 +731,9 @@
     activeContainer = container;
     joinInviteHandler = options.onJoinPartyInvite || null;
     joinRequestHandler = options.onJoinPartyRequest || null;
+    acceptPartyRequestHandler = options.onAcceptPartyJoinRequest || null;
+    inviteFriendHandler = options.onInviteFriend || null;
+    endPartyHandler = options.onEndParty || null;
     activePartyContext = options.activeParty || null;
     startPresenceHeartbeat();
     if (!container) return;
@@ -698,6 +749,8 @@
     container.innerHTML =
       '<div class="hub-shell friends-shell"><header class="hub-hero"><span class="hub-hero-icon mi" aria-hidden="true">group</span>' +
       '<div><p class="hub-eyebrow">YOUR COMMUNITY</p><h1>Friends</h1><p>See who is online, what they are playing, and invite or request to join.</p></div></header>' +
+      '<section class="hub-card friend-party-banner" id="friendPartyBanner" hidden><div><strong>Your party lobby is open</strong><span>Friends can request to join or accept your invitation.</span></div>' +
+      '<button class="hub-button" type="button" data-friend-action="end-party">End party</button></section>' +
       '<section class="hub-card friend-search-card"><label for="friendSearchInput">Find a friend</label>' +
       '<div class="friend-search-row"><input id="friendSearchInput" type="search" maxlength="24" placeholder="Search display names" autocomplete="off">' +
       '<button class="hub-button primary" type="button" id="friendSearchBtn">Search</button></div>' +
@@ -723,6 +776,14 @@
     }, 15000);
   }
 
+  function setPartyContext(context) {
+    const next = context && context.roomCode && context.partyId ? context : null;
+    if ((activePartyContext && next && activePartyContext.roomCode === next.roomCode &&
+         activePartyContext.partyId === next.partyId) || (!activePartyContext && !next)) return;
+    activePartyContext = next;
+    if (activeContainer && !activeContainer.hidden) void refreshSnapshot({ quiet: true });
+  }
+
   window.addEventListener("paperdocs:auth", () => {
     startPresenceHeartbeat();
     if (activeContainer && !activeContainer.hidden) refreshSnapshot({ quiet: true });
@@ -741,6 +802,7 @@
 
   window.PaperDocsFriends = {
     render,
+    setPartyContext,
     loadSnapshot,
     getFriends: async () => (await loadSnapshot()).friends,
     sendPartyInvite,
@@ -748,6 +810,7 @@
     respondPartyInvite,
     respondPartyJoinRequest,
     completePartyJoinRequest,
+    acceptPartyStartRequest,
     setActivity,
     getPartyActionCooldownRemaining: partyCooldownRemaining,
     refresh: refreshSnapshot

@@ -601,6 +601,7 @@
   /* -------------------------------------------------------------- collab state */
 
   const collab = window.DocsCollab || null;
+  const PARTY_LOBBY_GAME_ID = "party-lobby";
   let sharedDocId = null;
   let collabPushTimer = null;
   let collabApplyTimer = null;
@@ -6020,8 +6021,8 @@
       return;
     }
     const count = Number(countSelect.value);
-    if (!Number.isInteger(count) || count < 1 || count > 3) {
-      status.textContent = "Choose between one and three copies.";
+    if (!Number.isInteger(count) || count < 1 || count > 5) {
+      status.textContent = "Choose between one and five copies.";
       status.classList.add("error");
       return;
     }
@@ -6164,12 +6165,13 @@
       throw new Error("Sign in before accepting party invitations.");
     }
     if (!collab) throw new Error("Party joining is unavailable.");
-    let game = gameById(invite.game_id);
-    if (!game) {
+    const lobbyOnly = invite.game_id === PARTY_LOBBY_GAME_ID;
+    let game = lobbyOnly ? null : gameById(invite.game_id);
+    if (!lobbyOnly && !game) {
       await refreshGameRegistry();
       game = gameById(invite.game_id);
     }
-    if (!game) throw new Error("That game is no longer installed in this library.");
+    if (!lobbyOnly && !game) throw new Error("That game is no longer installed in this library.");
     if (!invite.room_code || !invite.party_id) throw new Error("This invitation is missing its party details.");
     await joinSharedRoom(invite.room_code);
     await collab.joinParty();
@@ -6179,8 +6181,12 @@
       await collab.leaveParty();
       throw error;
     }
-    openGamePlayer(game);
-    toast("Joined " + game.name + " with your friend");
+    if (game) {
+      openGamePlayer(game);
+      toast("Joined " + game.name + " with your friend");
+    } else {
+      toast("Joined the party lobby");
+    }
   }
 
   async function joinPartyFromRequest(request) {
@@ -6188,12 +6194,13 @@
       throw new Error("Sign in before joining a party.");
     }
     if (!collab) throw new Error("Party joining is unavailable.");
-    let game = gameById(request.game_id);
-    if (!game) {
+    const lobbyOnly = request.game_id === PARTY_LOBBY_GAME_ID;
+    let game = lobbyOnly ? null : gameById(request.game_id);
+    if (!lobbyOnly && !game) {
       await refreshGameRegistry();
       game = gameById(request.game_id);
     }
-    if (!game) throw new Error("That game is no longer installed in this library.");
+    if (!lobbyOnly && !game) throw new Error("That game is no longer installed in this library.");
     if (!request.room_code || !request.party_id) throw new Error("This party request is missing its party details.");
     await joinSharedRoom(request.room_code);
     await collab.joinParty();
@@ -6203,9 +6210,113 @@
       await collab.leaveParty();
       throw error;
     }
-    openGamePlayer(game);
-    toast("Joined " + game.name + " with your friend");
+    if (game) {
+      openGamePlayer(game);
+      toast("Joined " + game.name + " with your friend");
+    } else {
+      toast("Joined the party lobby");
+    }
   }
+
+  async function ensurePartyRoom() {
+    if (!collab) throw new Error("Party joining is unavailable.");
+    if (!collab.session && activeDoc && activeDoc.roomCode) await resumeCollabRoom();
+    if (!collab.session) {
+      saveActive();
+      const lobbyDocument = makeDoc("Party lobby");
+      db.docs[lobbyDocument.id] = lobbyDocument;
+      db.activeId = lobbyDocument.id;
+      persistDB();
+      loadDoc(lobbyDocument.id);
+      openUtilityTab("friends");
+      await createSharedRoom();
+    }
+    if (!collab.session || collab.session.role !== "owner") {
+      throw new Error("You need to host a shared document room to create a party.");
+    }
+  }
+
+  async function acceptPartyStartRequest(request) {
+    if (!window.PaperDocsAuth || !window.PaperDocsAuth.user) {
+      throw new Error("Sign in before accepting party requests.");
+    }
+    let party = currentParty();
+    let startedParty = false;
+    if (party) {
+      if (party.status !== "lobby" || !collab.session || collab.session.role !== "owner" ||
+          party.hostAccountId !== window.PaperDocsAuth.user.id) {
+        throw new Error("End your current party before accepting this request.");
+      }
+    } else {
+      await ensurePartyRoom();
+      party = await collab.startParty({
+        gameId: PARTY_LOBBY_GAME_ID,
+        gameName: "Party lobby",
+        maxPlayers: 0
+      });
+      startedParty = true;
+    }
+
+    try {
+      await window.PaperDocsFriends.acceptPartyStartRequest(
+        request.id,
+        collab.session.code,
+        party.id
+      );
+    } catch (error) {
+      if (startedParty) {
+        try {
+          await collab.endParty();
+        } catch (cleanupError) {
+          console.error("Could not clean up the new party after accepting the request failed.", cleanupError);
+        }
+      }
+      throw error;
+    }
+    toast("Party lobby started. Your friend can join from Party activity.");
+    return true;
+  }
+
+  async function inviteFriendToParty(friendId) {
+    let party = currentParty();
+    let startedParty = false;
+    if (party) {
+      if (party.status !== "lobby" || !collab.session || collab.session.role !== "owner" ||
+          party.hostAccountId !== (window.PaperDocsAuth && window.PaperDocsAuth.user && window.PaperDocsAuth.user.id)) {
+        throw new Error("You need to host an open party lobby to invite friends.");
+      }
+    } else {
+      await ensurePartyRoom();
+      party = await collab.startParty({
+        gameId: PARTY_LOBBY_GAME_ID,
+        gameName: "Party lobby",
+        maxPlayers: 0
+      });
+      startedParty = true;
+    }
+    try {
+      await window.PaperDocsFriends.sendPartyInvite(friendId, collab.session.code, party.id);
+    } catch (error) {
+      if (startedParty) {
+        try {
+          await collab.endParty();
+        } catch (cleanupError) {
+          console.error("Could not clean up the new party after sending the invitation failed.", cleanupError);
+        }
+      }
+      throw error;
+    }
+    return true;
+  }
+
+  async function endPartyFromFriends() {
+    if (!collab || !collab.session || collab.session.role !== "owner") {
+      throw new Error("Only the party host can end this party.");
+    }
+    await collab.endParty();
+    toast("Party ended");
+  }
+
   /* ------------------------------------------------------------ games tab */
   function openGamesTab() {
     if (!activeDoc) return;
@@ -6258,6 +6369,9 @@
         window.PaperDocsFriends.render(element, {
           onJoinPartyInvite: joinPartyFromInvite,
           onJoinPartyRequest: joinPartyFromRequest,
+          onAcceptPartyJoinRequest: acceptPartyStartRequest,
+          onInviteFriend: inviteFriendToParty,
+          onEndParty: endPartyFromFriends,
           activeParty: activePartyFriendContext()
         });
       } else if (pageType === "passwords" && window.PaperDocsVault) {
@@ -6494,6 +6608,9 @@
     const room = collab && collab.session;
     const canAcceptRequests = Boolean(party && party.status === "lobby" && room &&
       room.role === "owner" && user && party.hostAccountId === user.id);
+    if (typeof window.PaperDocsFriends.setPartyContext === "function") {
+      window.PaperDocsFriends.setPartyContext(activePartyFriendContext());
+    }
     const gameId = activeGame ? activeGame.id : (party ? party.gameId : "");
     const gameName = activeGame ? activeGame.name : (party ? party.gameName : "");
     const context = activeGame
