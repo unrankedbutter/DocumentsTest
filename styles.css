@@ -5140,18 +5140,18 @@ body, button, input, textarea, select { font-family: var(--ui-font); }
   z-index: 5;
   display: grid;
   place-items: center;
-  width: clamp(19px, 24cqi, 27px);
-  height: clamp(19px, 24cqi, 27px);
+  width: clamp(22px, 24cqi, 28px);
+  height: clamp(22px, 24cqi, 28px);
   padding: 0;
   border: 0;
-  border-radius: 0;
+  border-radius: 50%;
   background: transparent;
   color: #c5221f;
   text-shadow: 0 1px 3px rgba(32,33,36,.38);
   opacity: 0;
   cursor: pointer;
   pointer-events: none;
-  transition: opacity .14s ease, transform .14s ease, color .14s ease;
+  transition: opacity .14s ease, transform .14s ease, color .14s ease, background-color .14s ease, box-shadow .14s ease;
 }
 .game-card-wrap {
   position: relative;
@@ -5170,6 +5170,12 @@ body, button, input, textarea, select { font-family: var(--ui-font); }
 .game-favorite-mark:focus-visible {
   opacity: 1;
   pointer-events: auto;
+}
+.game-favorite-mark:hover,
+.game-favorite-mark:focus-visible {
+  border: 1px solid rgba(255, 255, 255, .72);
+  background: rgba(255, 255, 255, .58);
+  box-shadow: 0 1px 5px rgba(0, 0, 0, .24);
 }
 .game-favorite-mark:hover {
   color: #a50e0e;
