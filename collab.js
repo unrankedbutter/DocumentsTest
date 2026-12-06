@@ -161,6 +161,7 @@
       mutateCurrentRoom((room) => {
         const member = room.members.find((item) => item.id === CLIENT_ID);
         if (member) member.name = clean;
+        if (room.party && room.party.hostId === CLIENT_ID) room.party.hostAccountId = nextAccount;
       }).catch(() => {});
     }
     emit("profile", { identity });
@@ -202,6 +203,7 @@
         ? 0
         : Math.max(1, Math.min(100, Number(raw.maxPlayers) || 2)),
       hostId: String(raw.hostId || ""),
+      hostAccountId: String(raw.hostAccountId || ""),
       status: raw.status === "playing" ? "playing" : "lobby",
       members: Array.isArray(raw.members) ? raw.members.map(normalizePartyMember).filter((member) => member.id) : [],
       scores: raw.scores && typeof raw.scores === "object" ? clone(raw.scores) : {},
@@ -818,6 +820,7 @@
         gameName,
         maxPlayers,
         hostId: CLIENT_ID,
+        hostAccountId: identity.accountId || "",
         status: "lobby",
         members: [{
           id: CLIENT_ID,

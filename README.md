@@ -64,7 +64,7 @@ Without configuration, rooms use `localStorage` plus `BroadcastChannel`. That de
 The account button in the top-right opens email/password sign-in and account creation. The same Supabase project powers accounts, profiles, and live room/party synchronization.
 
 1. Create a free project at <https://supabase.com>.
-2. Open the **SQL editor** and run [`supabase.sql`](supabase.sql). This creates the `rooms` and `profiles` tables, policies, and the table grants the API needs. If you ran an older copy, run it again — the grants are what fix `permission denied for table rooms (42501)`.
+2. Open the **SQL editor** and run [`supabase.sql`](supabase.sql). This creates the `rooms`, `profiles`, friends, and party-invitation tables, policies, functions, and the grants the API needs. If you ran an older copy, run the latest file again — the grants are what fix `permission denied for table rooms (42501)`.
 3. In **Authentication → Providers**, make sure Email is enabled. New accounts are asked to confirm their email before signing in. For quick testing, turn off **Confirm email** so new accounts can sign in immediately; for a public site, keep confirmation enabled. If confirmation is on, add your deployed site URL to **Authentication → URL Configuration** so the link returns to the app.
 4. In **Project settings → API**, copy the **Project URL** (for example `https://your-project.supabase.co`, with no `/rest/v1/` suffix) and the **anon public** or **publishable** key.
 5. Paste them into `config.js`:
@@ -85,6 +85,13 @@ The room row stores the shared document, member presence, roles, and party state
 After the first sign-in, the account must choose a display name and a profile picture before continuing. Names are unique across devices through the `profiles` table (`username_lower` is a unique column). Pictures are small data URLs, so no storage bucket is needed. Until `supabase.sql` has been run, profiles are saved on that device and the app explains how to sync them.
 
 The sign-in feature uses Supabase Auth email/password accounts. The anon key is public in a static site. The included room policies are intentionally permissive for a small demo and are not suitable for sensitive/private documents. Before making the site public, tighten the `rooms` policies so only authenticated room owners and members can read or update room data. Local documents still remain in that browser unless they are shared in a live room.
+
+### Friends, party invitations, and the password vault
+
+- Use `#friends` to search public display names, send or respond to friend requests, remove friends, and accept direct party invitations. The signed-in profile avatar opens `#profile`; use `#settings` for account and privacy information.
+- A party host can invite accepted friends from the party bar. Room-link sharing remains available as a fallback. Friend and invite records are restricted to their participants and are written through authenticated Supabase functions.
+- Use `#passwords` for an optional local vault. Choose a separate passphrase (at least 8 characters); entries are encrypted in the browser with PBKDF2-derived AES-GCM keys and stored only in this browser. The passphrase is never stored, and the vault does not sync. Losing it means the entries cannot be recovered. The app cannot read or save your Supabase sign-in password.
+- Use the latest [`supabase.sql`](supabase.sql) in your Supabase SQL editor for these features. Friends and party invitations do not work until the schema is applied and the user is signed in. The vault requires a modern browser with Web Crypto, served from HTTPS or localhost.
 
 ## Games and Party Mode
 
@@ -118,6 +125,9 @@ paper-docs/
 ├─ styles.css      Layout, editor, games, print, and responsive styles
 ├─ app.js          Editor, storage, comments, versions, rooms, and games
 ├─ collab.js       Room, presence, permissions, and party transport
+├─ friends.js      Friend relationships and direct party invitations
+├─ app-pages.js    Profile and Settings pages
+├─ password-vault.js  Locally encrypted password vault
 ├─ config.js       Backend URL/key and collaboration timing
 ├─ supabase.sql    Rooms table and demo policies
 ├─ games/          Games, shared party bridge, and per-game config
@@ -134,6 +144,10 @@ Type a command in the document and press **Enter**.
 | --- | --- |
 | `#help` | Show the command list |
 | `#games` | Open the Games tab without closing the document |
+| `#friends` | Open friend requests and party invitations |
+| `#profile` | Open your profile page |
+| `#settings` | Open account and privacy settings |
+| `#passwords` | Open your locally encrypted password vault |
 | `#share` | Create or manage a live room |
 | `#join ABC123` | Join a shared room |
 | `#leave` | Leave the current room |

@@ -316,6 +316,10 @@
                     </section>
                     <div id="gamesGrid" class="games-grid"></div>
                 </div>
+                <div class="page-content app-hub-view" id="friendsView" hidden aria-label="Friends"></div>
+                <div class="page-content app-hub-view" id="profileView" hidden aria-label="Profile"></div>
+                <div class="page-content app-hub-view" id="settingsView" hidden aria-label="Settings"></div>
+                <div class="page-content app-hub-view" id="passwordsView" hidden aria-label="Passwords"></div>
               </article>
             </div>
           </div>
@@ -648,6 +652,10 @@
   </dialog>
 
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
+  <div class="auth-welcome-toast" id="authWelcomeToast" role="status" aria-live="polite" hidden>
+    <span class="mi" aria-hidden="true">lock</span>
+    <span>You're all set. Try <strong>#passwords</strong> to open your secure vault.</span>
+  </div>
 
   <input type="file" id="imageInput" accept="image/*" hidden>
   <input type="file" id="documentInput" accept=".html,.htm,.txt,.md,text/html,text/plain" hidden>
@@ -693,7 +701,6 @@
     <div class="auth-content">
       <h2 id="authTitle">Sign in</h2>
       <p class="auth-subtitle" id="authSubtitle">Sign in to use your Docs account on other devices.</p>
-
       <form id="authForm" class="auth-panel">
         <label for="authEmail">Email</label>
         <input id="authEmail" type="email" autocomplete="email" placeholder="you@example.com" required>
@@ -756,6 +763,9 @@
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script src="auth.js"></script>
   <script src="collab.js"></script>
+  <script src="friends.js"></script>
+  <script src="password-vault.js"></script>
+  <script src="app-pages.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

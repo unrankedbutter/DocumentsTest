@@ -2061,9 +2061,16 @@
     tabsList.innerHTML = tabs.map((tab, index) => {
       const active = tab.id === activeDoc.activeTabId;
       const name = tab.type === "games" ? "Games" : (tab.title || ("Tab " + (index + 1)));
+      const tabIcons = {
+        games: "sports_esports",
+        friends: "group",
+        profile: "account_circle",
+        settings: "settings",
+        passwords: "enhanced_encryption"
+      };
       return '<div class="tab-row' + (active ? " active" : "") + '" data-tab-id="' + escapeAttr(tab.id) + '" draggable="true">' +
         '<button class="tab-main" type="button" data-tab-select="' + escapeAttr(tab.id) + '" aria-current="' + (active ? "page" : "false") + '" title="' + escapeAttr(name) + '">' +
-        '<span class="mi tab-icon" aria-hidden="true">' + (tab.type === "games" ? "sports_esports" : active ? "description" : "tab") + "</span>" +
+        '<span class="mi tab-icon" aria-hidden="true">' + (tabIcons[tab.type] || (active ? "description" : "tab")) + "</span>" +
         '<span class="tab-name">' + escapeHTML(name) + "</span>" +
         "</button>" +
         '<button class="icon-btn small tab-more" type="button" data-tab-menu="' + escapeAttr(tab.id) + '" aria-label="Options for ' + escapeAttr(name) + '" data-tooltip="Tab options">' +
@@ -5708,6 +5715,10 @@
   const COMMANDS = [
     { id: "help", label: "#help", detail: "Show available commands", usage: "#help" },
     { id: "games", label: "#games", detail: "Open the Games tab", usage: "#games" },
+    { id: "friends", label: "#friends", detail: "Open your Friends page", usage: "#friends" },
+    { id: "profile", label: "#profile", detail: "Open your Profile page", usage: "#profile" },
+    { id: "settings", label: "#settings", detail: "Open Settings", usage: "#settings" },
+    { id: "passwords", label: "#passwords", detail: "Open your encrypted password vault", usage: "#passwords" },
     { id: "share", label: "#share", detail: "Create or manage a live room", usage: "#share" },
     { id: "join", label: "#join", detail: "Join a live room by code", usage: "#join ABC123" },
     { id: "leave", label: "#leave", detail: "Leave the current live room", usage: "#leave" }
@@ -5813,6 +5824,10 @@
       openGamesTab();
       return;
     }
+    if (["friends", "profile", "settings", "passwords"].includes(commandId)) {
+      openUtilityTab(commandId);
+      return;
+    }
     if (commandId === "share") {
       openShareDialog();
       return;
@@ -5843,6 +5858,57 @@
     }
   }
 
+  /* ------------------------------------------------------------ special tabs */
+  const UTILITY_PAGES = {
+    friends: { title: "Friends", element: "friendsView" },
+    profile: { title: "Profile", element: "profileView" },
+    settings: { title: "Settings", element: "settingsView" },
+    passwords: { title: "Passwords", element: "passwordsView" }
+  };
+
+  function openUtilityTab(type) {
+    const page = UTILITY_PAGES[type];
+    if (!activeDoc || !page) return;
+    let utilityTab = (activeDoc.tabs || []).find((tab) => tab.type === type);
+    if (!utilityTab) {
+      saveActive();
+      utilityTab = normalizeTab({ title: page.title, html: "", comments: [], type }, (activeDoc.tabs || []).length);
+      activeDoc.tabs = activeDoc.tabs || [];
+      activeDoc.tabs.push(utilityTab);
+    }
+    utilityTab.title = page.title;
+    if (activeDoc.activeTabId === utilityTab.id) {
+      renderView();
+      return;
+    }
+    switchTab(utilityTab.id);
+    saveActive();
+  }
+
+  async function joinPartyFromInvite(invite) {
+    if (!window.PaperDocsAuth || !window.PaperDocsAuth.user) {
+      throw new Error("Sign in before accepting party invitations.");
+    }
+    if (!collab) throw new Error("Party joining is unavailable.");
+    let game = gameById(invite.game_id);
+    if (!game) {
+      await refreshGameRegistry();
+      game = gameById(invite.game_id);
+    }
+    if (!game) throw new Error("That game is no longer installed in this library.");
+    if (!invite.room_code || !invite.party_id) throw new Error("This invitation is missing its party details.");
+    await joinSharedRoom(invite.room_code);
+    await collab.joinParty();
+    try {
+      await window.PaperDocsFriends.respondPartyInvite(invite.id, true);
+    } catch (error) {
+      await collab.leaveParty();
+      throw error;
+    }
+    openGamePlayer(game);
+    toast("Joined " + game.name + " with your friend");
+  }
+
   /* ------------------------------------------------------------ games tab */
   function openGamesTab() {
     if (!activeDoc) return;
@@ -5865,18 +5931,36 @@
   function renderView() {
     const tab = getActiveTab();
     const isGames = Boolean(tab && tab.type === "games");
+    const pageType = tab && tab.type || "doc";
+    const isUtilityPage = Boolean(UTILITY_PAGES[pageType]);
+    const isSpecialPage = isGames || isUtilityPage;
     if (gamesView) gamesView.hidden = !isGames;
+    Object.entries(UTILITY_PAGES).forEach(([type, page]) => {
+      const element = document.getElementById(page.element);
+      if (element) element.hidden = pageType !== type;
+    });
     const pageScroll = $("#pageScroll");
     const rulerDock = $("#rulerDock");
     const docEditor = $("#doc");
     if (pageScroll) pageScroll.hidden = false;
-    if (rulerDock) rulerDock.hidden = !ui.showRuler;
+    if (rulerDock) rulerDock.hidden = !ui.showRuler || isSpecialPage;
     if (docEditor) {
-      docEditor.hidden = isGames;
-      docEditor.setAttribute("aria-hidden", isGames ? "true" : "false");
+      docEditor.hidden = isSpecialPage;
+      docEditor.setAttribute("aria-hidden", isSpecialPage ? "true" : "false");
     }
     app.classList.toggle("games-view", isGames);
+    app.classList.toggle("utility-view", isUtilityPage);
     if (isGames) renderGamesGrid();
+    else if (isUtilityPage) {
+      const element = document.getElementById(UTILITY_PAGES[pageType].element);
+      if (pageType === "friends" && window.PaperDocsFriends) {
+        window.PaperDocsFriends.render(element, { onJoinPartyInvite: joinPartyFromInvite });
+      } else if (pageType === "passwords" && window.PaperDocsVault) {
+        window.PaperDocsVault.render(element);
+      } else if (window.PaperDocsPages) {
+        window.PaperDocsPages.render(element, pageType);
+      }
+    }
   }
 
   function isGameFavorite(id) {
@@ -6149,6 +6233,108 @@
     return isOwner ? "Everyone is ready" : "Ready for the owner to start";
   }
 
+  function openPartyInviteDialog() {
+    const party = currentParty();
+    const room = collab && collab.session;
+    const signedIn = Boolean(window.PaperDocsAuth && window.PaperDocsAuth.user);
+    if (!party || !room) {
+      toast("Start or join a party before inviting friends.", "error");
+      return;
+    }
+    if (!signedIn) {
+      toast("Sign in to invite friends directly.");
+      if (window.PaperDocsAuth) window.PaperDocsAuth.open();
+      return;
+    }
+    if (party.status !== "lobby" || !collab.session || collab.session.role !== "owner") {
+      toast("Only the party host can invite friends to an open lobby.", "error");
+      return;
+    }
+
+    showDialog({
+      title: "Invite a friend",
+      className: "party-invite-dialog",
+      body: '<p class="dialog-copy">Choose a friend to invite to ' + escapeHTML(party.gameName) + '.</p>' +
+        '<div class="party-friend-list" id="partyFriendList"><p class="hub-empty">Loading friends…</p></div>' +
+        '<p class="hub-status" id="partyInviteStatus" role="status" aria-live="polite"></p>',
+      footer: '<button class="btn text" type="button" id="partyInviteRoomLink">Share room link instead</button>' +
+        '<div class="footer-right"><button class="btn primary" type="button" data-dialog-close>Done</button></div>',
+      onMount() {
+        const list = $("#partyFriendList");
+        const status = $("#partyInviteStatus");
+        const sendInvite = async (targetId, button) => {
+          button.disabled = true;
+          button.textContent = "Sending…";
+          status.textContent = "";
+          status.classList.remove("is-error");
+          try {
+            await window.PaperDocsFriends.sendPartyInvite(targetId, room.code, party.id);
+            button.textContent = "Invite sent";
+            status.textContent = "Party invitation sent.";
+          } catch (error) {
+            button.disabled = false;
+            button.textContent = "Invite";
+            status.textContent = error.message || "Could not invite this friend.";
+            status.classList.add("is-error");
+          }
+        };
+        if (!window.PaperDocsFriends) {
+          list.replaceChildren();
+          list.appendChild(Object.assign(document.createElement("p"), {
+            className: "hub-empty",
+            textContent: "Friends are unavailable until friends.js is loaded."
+          }));
+          return;
+        }
+        window.PaperDocsFriends.getFriends().then((friends) => {
+          if (!list.isConnected) return;
+          list.replaceChildren();
+          if (!friends.length) {
+            list.appendChild(Object.assign(document.createElement("p"), {
+              className: "hub-empty",
+              textContent: "Add friends from #friends before inviting them."
+            }));
+            return;
+          }
+          friends.forEach((friend) => {
+            const row = document.createElement("div");
+            row.className = "party-friend-row";
+            const avatar = document.createElement("span");
+            avatar.className = "friend-avatar";
+            const rawAvatar = String(friend.avatar || "");
+            if (rawAvatar.startsWith("data:image/")) {
+              const image = document.createElement("img");
+              image.alt = "";
+              image.src = rawAvatar;
+              avatar.appendChild(image);
+            } else {
+              avatar.textContent = (friend.username || "?").slice(0, 1).toUpperCase();
+            }
+            const name = document.createElement("strong");
+            name.textContent = friend.username || "Unnamed profile";
+            const button = document.createElement("button");
+            button.className = "hub-button";
+            button.type = "button";
+            button.textContent = "Invite";
+            button.addEventListener("click", () => sendInvite(friend.id, button));
+            row.append(avatar, name, button);
+            list.appendChild(row);
+          });
+        }).catch((error) => {
+          list.replaceChildren();
+          list.appendChild(Object.assign(document.createElement("p"), {
+            className: "hub-empty is-error",
+            textContent: error.message || "Could not load your friends."
+          }));
+        });
+        $("#partyInviteRoomLink").addEventListener("click", () => {
+          closeDialog();
+          openShareDialog();
+        });
+      }
+    });
+  }
+
   function renderPartyBar() {
     if (!partyBar) return;
     const party = currentParty();
@@ -6182,8 +6368,8 @@
     }
     if (isOwner && inLobby) {
       actions.push('<button class="party-action primary" type="button" data-party="start"' + (allReady ? "" : " disabled") + ">Start game</button>");
+      actions.push('<button class="party-action" type="button" data-party="invite">Invite</button>');
     }
-    actions.push('<button class="party-action" type="button" data-party="invite">Invite</button>');
     if (isOwner) actions.push('<button class="party-action danger" type="button" data-party="end">End party</button>');
 
     partyBar.hidden = false;
@@ -6209,7 +6395,7 @@
             await collab.startPartyGame();
             toast("Party game started");
           } else if (action === "invite") {
-            openShareDialog();
+            openPartyInviteDialog();
             return;
           } else if (action === "end") {
             await collab.endParty();
@@ -6397,6 +6583,8 @@
       }
     });
   }
+
+  window.PaperDocsOpenPage = openUtilityTab;
 
   init().catch((error) => {
     console.error(error);

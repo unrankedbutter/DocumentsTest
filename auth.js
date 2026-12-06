@@ -48,6 +48,7 @@
   const avatarBtn = $("accountBtn");
   const userState = $("authUserState");
   const footnote = $("authFootnote");
+  const welcomeToast = $("authWelcomeToast");
 
   const confirmPanel = $("authConfirmPanel");
   const confirmEmailEl = $("authConfirmEmail");
@@ -86,6 +87,7 @@
   let sessionSerial = 0;
   let promptedForProfile = false;
   let initialSessionHandled = false;
+  let welcomeToastTimer = 0;
 
   /* ------------------------------------------------------------- storage */
 
@@ -454,6 +456,26 @@
       avatarBtn.setAttribute("aria-label", currentUser ? "Account: " + name : "Sign in or manage account");
     }
 
+    function showWelcomeToast() {
+      if (!welcomeToast) return;
+      clearTimeout(welcomeToastTimer);
+      if (dialog && dialog.open) {
+        welcomeToast.classList.add("in-dialog");
+        dialog.insertBefore(welcomeToast, dialog.firstChild);
+      } else {
+        welcomeToast.classList.remove("in-dialog");
+      }
+      welcomeToast.hidden = false;
+      welcomeToast.classList.add("visible");
+      welcomeToastTimer = setTimeout(() => {
+        welcomeToast.classList.remove("visible");
+        welcomeToast.hidden = true;
+        welcomeToast.classList.remove("in-dialog");
+        const toast = $("toast");
+        if (toast && welcomeToast.parentNode === dialog) toast.after(welcomeToast);
+      }, 3000);
+    }
+
     if (popoverAvatar) paintAvatar(popoverAvatar, avatar, currentUser ? name : "?");
     if (popoverName) popoverName.textContent = currentUser ? name : "You";
     if (popoverSub) popoverSub.textContent = currentUser ? (currentUser.email || "Signed in") : "Local workspace";
@@ -581,7 +603,13 @@
     if (dialog && !dialog.open) dialog.showModal();
   }
 
-  if (avatarBtn) avatarBtn.addEventListener("click", open);
+  if (avatarBtn) avatarBtn.addEventListener("click", () => {
+    if (currentUser && currentProfile && currentProfile.username && window.PaperDocsOpenPage) {
+      window.PaperDocsOpenPage("profile");
+      return;
+    }
+    open();
+  });
   if (manageBtn) manageBtn.addEventListener("click", open);
   if (closeBtn) {
     closeBtn.addEventListener("click", () => {
@@ -678,10 +706,14 @@
             setMessage(confirmMessage, "");
             setView("confirm");
           }
+          password.value = "";
+          showWelcomeToast();
         } else {
           const result = await client.auth.signInWithPassword(credentials);
           if (result.error) throw result.error;
           await establishSession(result.data && result.data.session, { prompt: true });
+          password.value = "";
+          showWelcomeToast();
         }
       } catch (error) {
         const raw = String(error && error.message || "");
@@ -893,6 +925,15 @@
     get user() { return currentUser; },
     get profile() { return currentProfile; },
     get configured() { return Boolean(client); },
-    open
+    open,
+    editProfile() {
+      if (!currentUser) {
+        open();
+        return;
+      }
+      prepareProfile(currentProfile || {});
+      setView("profile");
+      if (dialog && !dialog.open) dialog.showModal();
+    }
   };
 })();
