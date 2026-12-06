@@ -14,10 +14,8 @@
     document: { title: "document", letter: "D", color: "#1a73e8" },
     classroom: { title: "Google Classroom", favicon: "https://www.gstatic.com/classroom/ic_product_classroom_32.png" },
     iready: { title: "i-Ready", favicon: "https://login.i-ready.com/favicon.ico" },
-    successmaker: { title: "SuccessMaker", favicon: "https://sm.savvas.com/sm/assets/images/favicon.ico" },
-    khan: { title: "Khan Academy", favicon: "https://www.khanacademy.org/favicon.ico" },
-    notes: { title: "Study Notes", letter: "N", color: "#188038" },
-    games: { title: "Games Library", letter: "G", color: "#7e57c2" }
+    successmaker: { title: "Savvas Realize", favicon: "https://www.savvasrealize.com/assets/favicon.png" },
+    khan: { title: "Khan Academy", favicon: "https://www.khanacademy.org/favicon.ico" }
   };
 
   function readSettings() {
@@ -232,9 +230,7 @@
       ["classroom", "Google Classroom"],
       ["iready", "i-Ready"],
       ["successmaker", "SuccessMaker"],
-      ["khan", "Khan Academy"],
-      ["notes", "Study Notes"],
-      ["games", "Games Library"]
+      ["khan", "Khan Academy"]
     ].forEach(([value, label]) => {
       const option = node("option", "", label);
       option.value = value;
