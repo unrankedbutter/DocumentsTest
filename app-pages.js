@@ -242,7 +242,7 @@
     gridInput.checked = settings.animatedGrid;
     gridInput.id = "settingsAnimatedGrid";
     const gridCopy = node("span", "settings-toggle-copy");
-    gridCopy.append(node("strong", "", "Moving page grid"), node("small", "", "Use a subtle animated grid behind feature tabs."));
+    gridCopy.append(node("strong", "", "Moving page grid"), node("small", "", "Use a subtle animated grid behind feature tabs and Games."));
     gridToggle.append(gridInput, gridCopy);
     const appearanceStatus = node("p", "hub-status");
     appearanceStatus.id = "settingsAppearanceStatus";

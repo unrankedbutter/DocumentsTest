@@ -4920,15 +4920,12 @@ body, button, input, textarea, select { font-family: var(--ui-font); }
   z-index: -1;
   inset: 0;
   background-image:
-    linear-gradient(rgba(255, 255, 255, .76) 1px, transparent 1px),
-    linear-gradient(90deg, rgba(255, 255, 255, .76) 1px, transparent 1px);
-  background-size: 30px 30px;
+    linear-gradient(rgba(60,64,67,.055) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(60,64,67,.055) 1px, transparent 1px);
+  background-size: 34px 34px;
   content: "";
   pointer-events: none;
-  animation: games-grid-drift 24s linear infinite;
-}
-@keyframes games-grid-drift {
-  to { background-position: 30px 30px, 30px 30px; }
+  animation: hubGridDrift 24s linear infinite;
 }
 
 .games-recent { margin: 0 0 30px; }
@@ -5281,6 +5278,7 @@ body, button, input, textarea, select { font-family: var(--ui-font); }
   75% { background-position: 0 34px, 34px 0; }
 }
 html.hub-grid-static .app-hub-view::before { animation: none; }
+html.hub-grid-static #gamesView::before { animation: none; }
 .hub-hero {
   display: flex;
   align-items: center;
