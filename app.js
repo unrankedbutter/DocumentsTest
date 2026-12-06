@@ -2080,7 +2080,8 @@
         friends: "group",
         profile: "account_circle",
         settings: "settings",
-        passwords: "enhanced_encryption"
+        passwords: "enhanced_encryption",
+        linkgen: "link"
       };
       return '<div class="tab-row' + (active ? " active" : "") + '" data-tab-id="' + escapeAttr(tab.id) + '" draggable="true">' +
         '<button class="tab-main" type="button" data-tab-select="' + escapeAttr(tab.id) + '" aria-current="' + (active ? "page" : "false") + '" title="' + escapeAttr(name) + '">' +
@@ -5735,6 +5736,7 @@
     { id: "passwords", label: "#passwords", detail: "Open your encrypted password vault", usage: "#passwords" },
     { id: "share", label: "#share", detail: "Create or manage a live room", usage: "#share" },
     { id: "join", label: "#join", detail: "Join a live room by code", usage: "#join ABC123" },
+    { id: "linkgen", label: "#linkgen", detail: "Open the Link Generator tab", usage: "#linkgen" },
     { id: "leave", label: "#leave", detail: "Leave the current live room", usage: "#leave" }
   ];
 
@@ -5774,9 +5776,14 @@
         executeCommandFromMenu(item.dataset.commandId, args);
       });
     });
-    panel.style.left = Math.max(0, Math.round(rect.left)) + "px";
+    const panelWidth = Math.min(320, Math.max(180, window.innerWidth - 16));
+    const panelLeft = Math.min(
+      Math.max(8, Math.round(rect.left)),
+      Math.max(8, window.innerWidth - panelWidth - 8)
+    );
+    panel.style.left = panelLeft + "px";
     panel.style.top = Math.round(rect.bottom + 6) + "px";
-    panel.style.width = "240px";
+    panel.style.width = panelWidth + "px";
     panel.classList.add("open");
     layer.classList.add("open");
     commandState.active = true;
@@ -5823,6 +5830,273 @@
     document.execCommand("delete", false, null);
   }
 
+  let linkgenGenerating = false;
+
+  function updateLinkgenControls() {
+    const view = $("#linkgenView");
+    if (!view) return;
+    const generateButton = view.querySelector("#linkgenGenerateButton");
+    const countSelect = view.querySelector("#linkgenCopyCount");
+    const expireAfter24Hours = view.querySelector("#linkgenExpireAfter24Hours");
+    const status = view.querySelector("#linkgenStatus");
+    const authenticated = Boolean(window.PaperDocsAuth && window.PaperDocsAuth.user);
+    if (generateButton) generateButton.disabled = linkgenGenerating || !authenticated;
+    if (countSelect) countSelect.disabled = linkgenGenerating;
+    if (expireAfter24Hours) expireAfter24Hours.disabled = linkgenGenerating;
+    if (!status || linkgenGenerating) return;
+    if (!authenticated) {
+      status.classList.remove("error");
+      status.textContent = "Sign in to your Docs account to generate links.";
+    } else if (status.textContent === "Sign in to your Docs account to generate links.") {
+      status.textContent = "";
+    }
+  }
+
+  function openLinkgenTab() {
+    if (!window.PaperDocsAuth || !window.PaperDocsAuth.user) {
+      if (window.PaperDocsAuth) window.PaperDocsAuth.open();
+      toast("Sign in to a Docs account to use the link generator.", "error");
+      return;
+    }
+    openUtilityTab("linkgen");
+  }
+
+  function setLinkgenProgress(value, message, indeterminate = false) {
+    const view = $("#linkgenView");
+    const panel = view && view.querySelector("#linkgenProgressPanel");
+    const track = view && view.querySelector("#linkgenProgressTrack");
+    const fill = view && view.querySelector("#linkgenProgressFill");
+    const progressMessage = view && view.querySelector("#linkgenProgressMessage");
+    if (!panel || !track || !fill || !progressMessage) return;
+    panel.hidden = false;
+    progressMessage.textContent = message;
+    track.classList.toggle("indeterminate", indeterminate);
+    if (indeterminate) {
+      fill.style.removeProperty("width");
+      track.removeAttribute("aria-valuenow");
+    } else {
+      const progress = Math.max(0, Math.min(100, Math.round(value)));
+      fill.style.width = progress + "%";
+      track.setAttribute("aria-valuenow", String(progress));
+    }
+  }
+
+  async function fetchLinkgenJson(path, options, action) {
+    const response = await fetch(path, options);
+    let payload;
+    try {
+      payload = await response.json();
+    } catch {
+      throw new Error(action + " returned an unreadable response (HTTP " + response.status + ").");
+    }
+    if (!response.ok) {
+      const reason = payload.message || payload.error || "Request failed";
+      const code = payload.code ? " (" + payload.code + ")" : "";
+      throw new Error(action + " failed (HTTP " + response.status + code + "): " + reason);
+    }
+    return payload;
+  }
+
+  function appendLinkgenSiteLink(siteUrl, claimUrl, index) {
+    const view = $("#linkgenView");
+    const results = view && view.querySelector("#linkgenResults");
+    if (!results) return;
+    const item = document.createElement("li");
+    const link = document.createElement("a");
+    link.href = siteUrl;
+    link.target = "_blank";
+    link.rel = "noopener noreferrer";
+    link.textContent = siteUrl;
+    link.setAttribute("aria-label", "Open copy " + index + " at " + siteUrl);
+    item.appendChild(link);
+    if (claimUrl) {
+      const claim = new URL(claimUrl);
+      if (claim.protocol === "https:" && claim.hostname === "here.now") {
+        const details = document.createElement("details");
+        const summary = document.createElement("summary");
+        const privateLink = document.createElement("a");
+        summary.textContent = "Private claim link";
+        privateLink.href = claim.href;
+        privateLink.target = "_blank";
+        privateLink.rel = "noopener noreferrer";
+        privateLink.textContent = "Claim or manage this temporary copy";
+        details.append(summary, privateLink);
+        item.appendChild(details);
+      }
+    }
+    results.appendChild(item);
+  }
+
+  function encodeLinkgenSitePath(path) {
+    return path.split("/").map(encodeURIComponent).join("/");
+  }
+
+  async function loadLinkgenSourceFiles() {
+    const listing = await fetchLinkgenJson("/api/linkgen/source-files", { method: "GET" }, "Loading the live site files");
+    if (!Array.isArray(listing.files) || listing.files.length === 0) {
+      throw new Error("The live site did not return any files to copy.");
+    }
+
+    const files = [];
+    for (let index = 0; index < listing.files.length; index += 1) {
+      const metadata = listing.files[index];
+      if (!metadata || typeof metadata.path !== "string" || !Number.isFinite(Number(metadata.size))) {
+        throw new Error("The live site returned invalid file metadata.");
+      }
+      const response = await fetch("/api/linkgen/source-file/" + encodeLinkgenSitePath(metadata.path));
+      if (!response.ok) {
+        throw new Error("Could not read " + metadata.path + " (HTTP " + response.status + ").");
+      }
+      const bytes = await response.arrayBuffer();
+      if (bytes.byteLength !== Number(metadata.size)) {
+        throw new Error("The downloaded file size did not match for " + metadata.path + ".");
+      }
+      files.push({ metadata, bytes });
+      setLinkgenProgress(5 + ((index + 1) / listing.files.length) * 20,
+        "Loading site files " + (index + 1) + " of " + listing.files.length + "...");
+    }
+    return files;
+  }
+
+  async function createTemporaryLinkgenCopy(files, copyIndex, copyCount) {
+    setLinkgenProgress(28 + ((copyIndex - 1) / copyCount) * 65,
+      "Preparing temporary copy " + copyIndex + " of " + copyCount + "...", true);
+    const manifest = files.map(({ metadata }) => ({
+      path: metadata.path,
+      size: Number(metadata.size),
+      contentType: metadata.contentType || "application/octet-stream",
+      hash: metadata.hash
+    }));
+    const publish = await fetchLinkgenJson("/api/linkgen/temporary/create", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        files: manifest,
+        displayName: "Docs temporary copy",
+        displayDescription: "Temporary public copy of Docs."
+      })
+    }, "Creating the temporary site");
+
+    if (!publish.slug || !publish.upload || !publish.upload.versionId || !publish.upload.finalizeUrl ||
+        !Array.isArray(publish.upload.uploads)) {
+      throw new Error("Here.now did not return the required upload details.");
+    }
+
+    const filesByPath = new Map(files.map((file) => [file.metadata.path, file]));
+    const uploadCount = publish.upload.uploads.length;
+    for (let index = 0; index < uploadCount; index += 1) {
+      const target = publish.upload.uploads[index];
+      const file = filesByPath.get(target.path);
+      if (!file) throw new Error("Here.now requested an unexpected file: " + target.path);
+      const progress = 28 + (((copyIndex - 1) + ((index + 1) / uploadCount)) / copyCount) * 62;
+      setLinkgenProgress(progress,
+        "Uploading file " + (index + 1) + " of " + uploadCount + " for copy " + copyIndex + " of " + copyCount + "...");
+      const response = await fetch(target.url, {
+        method: target.method,
+        headers: target.headers,
+        body: file.bytes
+      });
+      if (!response.ok) {
+        throw new Error("Uploading " + target.path + " failed (HTTP " + response.status + ").");
+      }
+    }
+
+    setLinkgenProgress(92 + (copyIndex / copyCount) * 7,
+      "Publishing temporary copy " + copyIndex + " of " + copyCount + "...", true);
+    const finalized = await fetchLinkgenJson(
+      "/api/linkgen/temporary/finalize/" + encodeURIComponent(publish.slug) + "/finalize",
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ versionId: publish.upload.versionId })
+      },
+      "Finalizing the temporary site"
+    );
+    if (!finalized.siteUrl) throw new Error("Here.now did not return the temporary site's URL.");
+    return { siteUrl: finalized.siteUrl, claimUrl: publish.claimUrl || "" };
+  }
+
+  async function createPermanentLinkgenCopy() {
+    return fetchLinkgenJson("/api/linkgen/copy", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: "{}"
+    }, "Creating the permanent site copy");
+  }
+
+  async function generateLinkgenCopies() {
+    const view = $("#linkgenView");
+    const countSelect = view && view.querySelector("#linkgenCopyCount");
+    const expireAfter24Hours = view && view.querySelector("#linkgenExpireAfter24Hours");
+    const status = view && view.querySelector("#linkgenStatus");
+    const results = view && view.querySelector("#linkgenResults");
+    if (!countSelect || !expireAfter24Hours || !status || !results) return;
+    if (!window.PaperDocsAuth || !window.PaperDocsAuth.user) {
+      status.textContent = "Sign in to your Docs account to generate links.";
+      status.classList.add("error");
+      updateLinkgenControls();
+      return;
+    }
+
+    const count = Number(countSelect.value);
+    if (!Number.isInteger(count) || count < 1 || count > 3) {
+      status.textContent = "Choose between one and three copies.";
+      status.classList.add("error");
+      return;
+    }
+
+    linkgenGenerating = true;
+    updateLinkgenControls();
+    results.replaceChildren();
+    status.classList.remove("error");
+    setLinkgenProgress(2, "Starting link generation...", true);
+    let completed = 0;
+    try {
+      const temporary = expireAfter24Hours.checked;
+      const sourceFiles = temporary ? await loadLinkgenSourceFiles() : null;
+      for (let index = 1; index <= count; index += 1) {
+        status.textContent = "Generating copy " + index + " of " + count + "...";
+        if (!temporary) {
+          setLinkgenProgress(5 + ((index - 1) / count) * 90,
+            "Creating permanent copy " + index + " of " + count + "...", true);
+        }
+        const result = temporary
+          ? await createTemporaryLinkgenCopy(sourceFiles, index, count)
+          : await createPermanentLinkgenCopy();
+        if (typeof result.siteUrl !== "string") {
+          throw new Error("The generator response did not include a site URL.");
+        }
+        const siteUrl = new URL(result.siteUrl);
+        if (siteUrl.protocol !== "https:" || !siteUrl.hostname.endsWith(".here.now")) {
+          throw new Error("The generator returned an unexpected site URL.");
+        }
+        appendLinkgenSiteLink(siteUrl.href, result.claimUrl, index);
+        completed += 1;
+        setLinkgenProgress(20 + (completed / count) * 80,
+          "Copy " + completed + " of " + count + " is ready.");
+      }
+      status.textContent = "Generated " + completed + (completed === 1 ? " public copy." : " public copies.");
+      const progressMessage = view.querySelector("#linkgenProgressMessage");
+      if (progressMessage) progressMessage.textContent = "All generated links are ready.";
+    } catch (error) {
+      status.textContent = (completed ? "Generated " + completed + " of " + count + ". " : "") + error.message;
+      status.classList.add("error");
+    } finally {
+      linkgenGenerating = false;
+      updateLinkgenControls();
+    }
+  }
+
+  function renderLinkgenPage(container) {
+    if (!container) return;
+    if (container.dataset.linkgenBound !== "true") {
+      const generateButton = container.querySelector("#linkgenGenerateButton");
+      if (generateButton) generateButton.addEventListener("click", generateLinkgenCopies);
+      container.dataset.linkgenBound = "true";
+    }
+    updateLinkgenControls();
+  }
+
   async function executeCommandFromMenu(commandId, argValue = "") {
     if (!commandState.active) return;
     const args = String(argValue || commandState.args || "").trim();
@@ -5863,6 +6137,10 @@
       }
       return;
     }
+    if (commandId === "linkgen") {
+      openLinkgenTab();
+      return;
+    }
     if (commandId === "leave") {
       if (!collab || !collab.session) {
         toast("You are not in a shared room.");
@@ -5878,7 +6156,8 @@
     friends: { title: "Friends", element: "friendsView" },
     profile: { title: "Profile", element: "profileView" },
     settings: { title: "Settings", element: "settingsView" },
-    passwords: { title: "Passwords", element: "passwordsView" }
+    passwords: { title: "Passwords", element: "passwordsView" },
+    linkgen: { title: "Link Generator", element: "linkgenView" }
   };
 
   function openUtilityTab(type) {
@@ -5968,7 +6247,9 @@
     if (isGames) renderGamesGrid();
     else if (isUtilityPage) {
       const element = document.getElementById(UTILITY_PAGES[pageType].element);
-      if (pageType === "help") {
+      if (pageType === "linkgen") {
+        renderLinkgenPage(element);
+      } else if (pageType === "help") {
         renderHelpPage(element);
       } else if (pageType === "friends" && window.PaperDocsFriends) {
         window.PaperDocsFriends.render(element, { onJoinPartyInvite: joinPartyFromInvite });
@@ -6646,7 +6927,10 @@
       return true;
     }
   };
-  window.PaperDocsOpenPage = (type) => type === "games" ? openGamesTab() : openUtilityTab(type);
+  window.addEventListener("paperdocs:auth", updateLinkgenControls);
+  window.PaperDocsOpenPage = (type) => type === "games"
+    ? openGamesTab()
+    : type === "linkgen" ? openLinkgenTab() : openUtilityTab(type);
 
   init().catch((error) => {
     console.error(error);

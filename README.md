@@ -21,7 +21,7 @@ A standalone, local-first document editor with a familiar Docs-style layout. New
 - Typing, formatting, tabs, and titles sync live; Viewers get a read-only document
 - Party Mode for supported games: lobby, ready-up, synchronized play, scores, and leaderboard
 - Recently played games, per-game favorites that can be toggled from game cards or the player, and a favorites filter
-- Commands typed in the document (`#help`, `#games`, `#share`, `#join CODE`, `#leave`)
+- Commands typed in the document (`#help`, `#games`, `#share`, `#join CODE`, `#linkgen`, `#leave`)
 - Downloads as HTML, plain text, or Word-compatible `.doc`, plus legacy self-contained share links
 - Import `.html` and `.txt` files, paste or drop images, and print documents
 
@@ -35,6 +35,12 @@ python -m http.server 8080
 ```
 
 Then visit <http://localhost:8080>.
+
+## Publish with Here.now
+
+Run `.\linkgen.ps1` from the project folder in PowerShell to publish the current site or update its existing Here.now URL. The script publishes the app, game files, and assets; it does not publish `.git`, `README.md`, or `supabase.sql`. It reads the API key from `%USERPROFILE%\.herenow\credentials`, keeps deployment state under `%USERPROFILE%\.herenow\sites`, and never puts the API key in the website.
+
+Use `.\linkgen.ps1 -DryRun` to inspect the files and sizes without publishing. `#linkgen` opens a native Link Generator page inside the Docs document tabs; a signed-in Docs account is required. Generation may take a while, especially for temporary copies, and the completed site URLs are clickable. Visitors can create up to three public copies per IP per hour. Unchecked, copies are permanent and belong to the Here.now account; select **Delete copies after 24 hours** to create temporary public sites that expire automatically. Generation uses server-side Here.now proxy routes, so the API key is never sent to the browser.
 
 ## Publish with GitHub Pages
 
@@ -150,6 +156,7 @@ Type a command in the document and press **Enter**.
 | `#passwords` | Open your locally encrypted password vault |
 | `#share` | Create or manage a live room |
 | `#join ABC123` | Join a shared room |
+| `#linkgen` | Open the signed-in Link Generator tab |
 | `#leave` | Leave the current room |
 
 ## Keyboard shortcuts

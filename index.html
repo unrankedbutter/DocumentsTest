@@ -7,7 +7,7 @@
   <meta name="description" content="A fast, local-first document editor with a familiar layout.">
   <title>Untitled document - Docs</title>
   <link rel="icon" id="appFavicon" href="favicon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="styles.css">
+  <link rel="stylesheet" href="styles.css?v=linkgen-native">
 </head>
 <body>
   <div class="app" id="app">
@@ -321,6 +321,40 @@
                 <div class="page-content app-hub-view" id="profileView" hidden aria-label="Profile"></div>
                 <div class="page-content app-hub-view" id="settingsView" hidden aria-label="Settings"></div>
                 <div class="page-content app-hub-view" id="passwordsView" hidden aria-label="Passwords"></div>
+                <div class="page-content app-hub-view linkgen-page" id="linkgenView" hidden aria-label="Link Generator">
+                  <section class="linkgen-card" aria-labelledby="linkgenTitle">
+                    <div class="linkgen-heading">
+                      <span class="linkgen-icon mi" aria-hidden="true">link</span>
+                      <div>
+                        <h2 id="linkgenTitle">Link Generator</h2>
+                        <p class="linkgen-subtitle">Create public copies of the live Docs site.</p>
+                      </div>
+                    </div>
+                    <p class="linkgen-hint">Each copy type is limited to three per IP per hour.</p>
+                    <div class="linkgen-field">
+                      <label for="linkgenCopyCount">Number of copies</label>
+                      <select id="linkgenCopyCount">
+                        <option value="1">1 copy</option>
+                        <option value="2">2 copies</option>
+                        <option value="3">3 copies</option>
+                      </select>
+                    </div>
+                    <label class="linkgen-expiry" for="linkgenExpireAfter24Hours">
+                      <input id="linkgenExpireAfter24Hours" type="checkbox">
+                      <span>Delete copies after 24 hours. Temporary copies are public and are not added to the account.</span>
+                    </label>
+                    <button class="linkgen-generate-btn" id="linkgenGenerateButton" type="button">Generate</button>
+                    <p class="linkgen-hint linkgen-wait-note">Generating a link may take a while, especially for temporary copies. Keep Docs open while the site is copied and published.</p>
+                    <div id="linkgenProgressPanel" class="linkgen-progress-panel" hidden>
+                      <div id="linkgenProgressTrack" class="linkgen-progress-track" role="progressbar" aria-label="Link generation progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+                        <div id="linkgenProgressFill" class="linkgen-progress-fill"></div>
+                      </div>
+                      <p id="linkgenProgressMessage" aria-live="polite"></p>
+                    </div>
+                    <p id="linkgenStatus" class="linkgen-status" role="status" aria-live="polite"></p>
+                    <ol id="linkgenResults" class="linkgen-results"></ol>
+                  </section>
+                </div>
               </article>
             </div>
           </div>
@@ -750,13 +784,13 @@
     </div>
   </dialog>
 
-  <script src="config.js"></script>
+  <script src="config.js?v=linkgen-native"></script>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script src="auth.js"></script>
   <script src="collab.js"></script>
   <script src="friends.js"></script>
   <script src="password-vault.js"></script>
   <script src="app-pages.js"></script>
-  <script src="app.js"></script>
+  <script src="app.js?v=linkgen-native"></script>
 </body>
 </html>
