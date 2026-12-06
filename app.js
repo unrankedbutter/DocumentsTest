@@ -5867,7 +5867,7 @@
         : "The link generator service is not configured for this site.");
     } else if (status.textContent === "Sign in to your Docs account to generate links." ||
                status.textContent === "Connecting to the link generator...") {
-      status.textContent = "";
+      status.textContent = linkgenBridgeReady ? "Connected. Choose copies to generate." : "";
     }
   }
 
