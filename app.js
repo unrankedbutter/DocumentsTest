@@ -6104,7 +6104,7 @@
         card.style.setProperty("--game-tilt-x", tiltX.toFixed(2) + "deg");
         card.style.setProperty("--game-tilt-y", tiltY.toFixed(2) + "deg");
       });
-      card.addEventListener("pointerleave", () => {
+      tile.addEventListener("pointerleave", () => {
         card.style.setProperty("--game-tilt-x", "0deg");
         card.style.setProperty("--game-tilt-y", "0deg");
       });

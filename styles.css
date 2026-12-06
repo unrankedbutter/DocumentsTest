@@ -4835,11 +4835,21 @@ body, button, input, textarea, select { font-family: var(--ui-font); }
   will-change: transform;
 }
 .games-grid .game-card:hover .game-icon,
-.games-grid .game-card:focus-visible .game-icon {
+.games-grid .game-card:focus-visible .game-icon,
+.games-grid .game-card-wrap:hover > .game-card .game-icon {
   transform: perspective(760px)
     rotateX(var(--game-tilt-y, 0deg))
     rotateY(var(--game-tilt-x, 0deg))
     scale(1.09);
+}
+.games-grid .game-card-wrap:hover > .game-card .game-name,
+.games-grid .game-card:focus-visible .game-name {
+  opacity: 1;
+  transform: translateY(0);
+}
+.games-grid .game-card-wrap:hover > .game-card .game-party-tag,
+.games-grid .game-card:focus-visible .game-party-tag {
+  opacity: 1;
 }
 .games-grid .game-party-tag {
   color: #fff;
@@ -5151,7 +5161,7 @@ body, button, input, textarea, select { font-family: var(--ui-font); }
   opacity: 0;
   cursor: pointer;
   pointer-events: none;
-  transition: opacity .14s ease, transform .14s ease, color .14s ease, background-color .14s ease, box-shadow .14s ease;
+  transition: opacity .14s ease, color .14s ease, background-color .14s ease, box-shadow .14s ease;
 }
 .game-card-wrap {
   position: relative;
@@ -5171,15 +5181,18 @@ body, button, input, textarea, select { font-family: var(--ui-font); }
   opacity: 1;
   pointer-events: auto;
 }
+.game-favorite-mark[aria-pressed="true"] {
+  background: rgba(0, 0, 0, .38);
+}
+.game-card-wrap:hover .game-favorite-mark,
 .game-favorite-mark:hover,
 .game-favorite-mark:focus-visible {
-  border: 1px solid rgba(255, 255, 255, .72);
-  background: rgba(255, 255, 255, .58);
+  border: 0;
+  background: rgba(0, 0, 0, .38);
   box-shadow: 0 1px 5px rgba(0, 0, 0, .24);
 }
 .game-favorite-mark:hover {
   color: #a50e0e;
-  transform: scale(1.16);
 }
 .game-favorite-mark .mi {
   font-size: clamp(13px, 15cqi, 17px);
