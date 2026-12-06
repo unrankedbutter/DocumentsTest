@@ -61,11 +61,11 @@ Without configuration, rooms use `localStorage` plus `BroadcastChannel`. That de
 
 ### Accounts and cross-device rooms/parties with Supabase
 
-The account button in the top-right opens email/password sign-in and account creation. The same Supabase project powers accounts, profiles, and live room/party synchronization.
+The account button in the top-right opens display-name/password sign-in and account creation. The same Supabase project powers accounts, profiles, and live room/party synchronization. Supabase Auth requires email internally, so the app maps each unique display name to a private, deterministic alias; users never need to enter or confirm an email address.
 
 1. Create a free project at <https://supabase.com>.
 2. Open the **SQL editor** and run [`supabase.sql`](supabase.sql). This creates the `rooms`, `profiles`, friends, and party-invitation tables, policies, functions, and the grants the API needs. If you ran an older copy, run the latest file again — the grants are what fix `permission denied for table rooms (42501)`.
-3. In **Authentication → Providers**, make sure Email is enabled. New accounts are asked to confirm their email before signing in. For quick testing, turn off **Confirm email** so new accounts can sign in immediately; for a public site, keep confirmation enabled. If confirmation is on, add your deployed site URL to **Authentication → URL Configuration** so the link returns to the app.
+3. In **Authentication → Providers**, make sure Email is enabled and turn off **Confirm email**. The app uses internal email aliases that cannot receive confirmation messages, so confirmation must be disabled.
 4. In **Project settings → API**, copy the **Project URL** (for example `https://your-project.supabase.co`, with no `/rest/v1/` suffix) and the **anon public** or **publishable** key.
 5. Paste them into `config.js`:
 
@@ -82,9 +82,9 @@ window.PAPERDOCS_CONFIG = {
 
 The room row stores the shared document, member presence, roles, and party state as JSON. This is what lets people join the same party from different devices. Writes use an optimistic `revision` check so two editors do not silently overwrite each other; on a conflict the client retries with the latest row.
 
-After the first sign-in, the account must choose a display name and a profile picture before continuing. Names are unique across devices through the `profiles` table (`username_lower` is a unique column). Pictures are small data URLs, so no storage bucket is needed. Until `supabase.sql` has been run, profiles are saved on that device and the app explains how to sync them.
+Create an account or sign in with a display name and password. Names are unique across devices, case-insensitively, through both Supabase Auth's alias uniqueness and the `profiles` table. A profile picture is optional and can be changed later. Until `supabase.sql` has been run, profiles are saved on that device.
 
-The sign-in feature uses Supabase Auth email/password accounts. The anon key is public in a static site. The included room policies are intentionally permissive for a small demo and are not suitable for sensitive/private documents. Before making the site public, tighten the `rooms` policies so only authenticated room owners and members can read or update room data. Local documents still remain in that browser unless they are shared in a live room.
+The sign-in feature uses Supabase Auth password accounts with an internal alias derived from the display name. The anon key is public in a static site. The included room policies are intentionally permissive for a small demo and are not suitable for sensitive/private documents. Before making the site public, tighten the `rooms` policies so only authenticated room owners and members can read or update room data. Local documents still remain in that browser unless they are shared in a live room.
 
 ### Friends, party invitations, and the password vault
 

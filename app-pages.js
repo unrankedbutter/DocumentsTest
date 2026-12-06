@@ -138,8 +138,7 @@
     const account = window.PaperDocsAuth;
     const user = account && account.user;
     const profile = account && account.profile || {};
-    const name = profile.username || user && user.user_metadata && user.user_metadata.username ||
-      user && user.email && user.email.split("@")[0] || "Your profile";
+    const name = profile.username || user && user.user_metadata && user.user_metadata.username || "Your profile";
     const shell = node("div", "hub-shell profile-shell");
     shell.append(hero("account_circle", "YOUR ACCOUNT", "Profile", "Your public identity in shared documents and friend features."));
 
@@ -153,13 +152,12 @@
       const identity = node("div", "hub-profile-summary");
       identity.append(avatar(profile, name));
       const copy = node("div", "hub-profile-copy");
-      copy.append(node("h2", "", name), node("p", "", user.email || "Signed in"));
+      copy.append(node("h2", "", name), node("p", "", "Signed in"));
       identity.append(copy);
       card.append(identity);
       const details = node("div", "hub-details-list");
       details.append(
-        detail("Display name", name),
-        detail("Email", user.email || "Not available")
+        detail("Display name", name)
       );
       card.append(details);
       const actions = node("div", "hub-actions");
@@ -299,7 +297,7 @@
 
     const accountCard = node("section", "hub-card settings-card");
     settingHeading(accountCard, "ACCOUNT", user ? "Connected account" : "Local workspace", user
-      ? "Friend connections and invitations are linked to " + (user.email || "your account") + "."
+      ? "Friend connections and invitations are linked to " + ((account && account.profile && account.profile.username) || "your account") + "."
       : "Your documents and game preferences work without signing in.");
     accountCard.append(actionButton(user ? "Manage account" : "Sign in", user ? "manage_accounts" : "login", "manage-account", true));
 

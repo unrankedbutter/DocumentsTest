@@ -1242,8 +1242,7 @@
       return;
     }
     const meta = user.user_metadata && typeof user.user_metadata === "object" ? user.user_metadata : {};
-    const fallback = user.email ? String(user.email).split("@")[0] : "";
-    const name = String(meta.username || meta.full_name || meta.name || fallback || "").trim().slice(0, 60);
+    const name = String(meta.username || meta.full_name || meta.name || "").trim().slice(0, 60);
     if (name) collab.updateProfile(name, user.id);
   }
 

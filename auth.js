@@ -1,10 +1,9 @@
 /*
- * Docs accounts: Supabase email/password auth plus a first-run profile step.
+ * Docs accounts: display-name/password auth backed by Supabase email/password.
  *
- * - New sign-ups are told to confirm their email before they can sign in.
- * - After confirming (or right after sign-up when confirmation is off) the
- *   account must claim a display name that nobody else is using and pick a
- *   profile picture.
+ * - Display names are mapped to internal, deterministic email aliases because
+ *   Supabase Auth requires an email address for password-based accounts.
+ * - The display name is also saved to the user's profile for other features.
  * - Profiles live in Supabase (`profiles` table) when it is available and fall
  *   back to this browser so the flow still works before the SQL is run.
  */
@@ -43,18 +42,12 @@
   const submit = $("authSubmitBtn");
   const switchBtn = $("authSwitchBtn");
   const signOutBtn = $("authSignOutBtn");
-  const email = $("authEmail");
+  const username = $("authUsername");
   const password = $("authPassword");
   const avatarBtn = $("accountBtn");
   const userState = $("authUserState");
   const footnote = $("authFootnote");
   const welcomeToast = $("authWelcomeToast");
-
-  const confirmPanel = $("authConfirmPanel");
-  const confirmEmailEl = $("authConfirmEmail");
-  const confirmMessage = $("authConfirmMessage");
-  const confirmSigninBtn = $("authConfirmSignin");
-  const resendBtn = $("authResendBtn");
 
   const profilePanel = $("authProfilePanel");
   const profileUsername = $("profileUsername");
@@ -68,7 +61,6 @@
   const accountPanel = $("authAccountPanel");
   const accountAvatar = $("authAccountAvatar");
   const accountName = $("authAccountName");
-  const accountEmail = $("authAccountEmail");
   const accountNote = $("authAccountNote");
   const editProfileBtn = $("authEditProfileBtn");
 
@@ -81,7 +73,6 @@
   let currentUser = null;
   let currentProfile = null;
   let pendingAvatar = "preset:sun";
-  let pendingEmail = "";
   let profileNote = "";
   let lastAuthKey = "";
   let sessionSerial = 0;
@@ -163,6 +154,12 @@
     return String(value || "").replace(/\s+/g, " ").trim().slice(0, 24);
   }
 
+  function authAlias(name) {
+    const bytes = new TextEncoder().encode(String(name || "").trim().toLowerCase());
+    const localPart = Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
+    return "user-" + localPart + "@accounts.paperdocs.invalid";
+  }
+
   function presetFor(value) {
     const raw = String(value || "");
     if (!raw.startsWith("preset:")) return null;
@@ -180,7 +177,6 @@
       meta.username ||
       meta.full_name ||
       meta.name ||
-      (user && user.email ? String(user.email).split("@")[0] : "") ||
       "You"
     ).trim();
   }
@@ -233,10 +229,6 @@
     };
   }
 
-  function redirectTo() {
-    return location.href.split("#")[0];
-  }
-
   /* -------------------------------------------------------------- network */
 
   async function withTimeout(promise, ms) {
@@ -284,11 +276,12 @@
   }
 
   async function remoteNameTaken(name, userId, token) {
-    if (!API || !token) return false;
+    if (!API) return false;
+    const ownerFilter = userId ? "&id=neq." + encodeURIComponent(userId) : "";
     const response = await withTimeout(fetch(
       API + "/profiles?select=id&username_lower=eq." + encodeURIComponent(name.toLowerCase()) +
-        "&id=neq." + encodeURIComponent(userId) + "&limit=1",
-      { headers: profileHeaders(token), cache: "no-store" }
+        ownerFilter + "&limit=1",
+      { headers: profileHeaders(token || key), cache: "no-store" }
     ), 4500);
     if (!response.ok) throw new Error("Name lookup failed (" + response.status + ")");
     const rows = await response.json();
@@ -404,7 +397,6 @@
     view = next;
     const isForm = next === "signin" || next === "signup";
     if (form) form.hidden = !isForm;
-    if (confirmPanel) confirmPanel.hidden = next !== "confirm";
     if (profilePanel) profilePanel.hidden = next !== "profile";
     if (accountPanel) accountPanel.hidden = next !== "account";
     if (switchBtn) {
@@ -417,8 +409,7 @@
 
     const titles = {
       signin: ["Sign in", "Sign in to use your Docs account on other devices."],
-      signup: ["Create your account", "We will email you a confirmation link before your first sign-in."],
-      confirm: ["Confirm your email", "One quick step before you can sign in."],
+      signup: ["Create your account", "Choose a unique display name and password."],
       profile: ["Make it yours", "Pick a name nobody else has and a profile picture."],
       account: ["Your account", "Your name and picture appear in shared documents."]
     };
@@ -441,10 +432,30 @@
       if (!dialog || !dialog.open) return;
       if (next === "profile" && profileUsername) profileUsername.focus();
       else if (next === "signin" || next === "signup") {
-        const target = email && !email.value ? email : (next === "signin" && email && email.value ? password : email);
+        const target = username && !username.value ? username : (next === "signin" && username && username.value ? password : username);
         if (target) target.focus();
       }
     }, 40);
+  }
+
+  function showWelcomeToast() {
+    if (!welcomeToast) return;
+    clearTimeout(welcomeToastTimer);
+    if (dialog && dialog.open) {
+      welcomeToast.classList.add("in-dialog");
+      dialog.insertBefore(welcomeToast, dialog.firstChild);
+    } else {
+      welcomeToast.classList.remove("in-dialog");
+    }
+    welcomeToast.hidden = false;
+    welcomeToast.classList.add("visible");
+    welcomeToastTimer = setTimeout(() => {
+      welcomeToast.classList.remove("visible");
+      welcomeToast.hidden = true;
+      welcomeToast.classList.remove("in-dialog");
+      const toast = $("toast");
+      if (toast && welcomeToast.parentNode === dialog) toast.after(welcomeToast);
+    }, 3000);
   }
 
   function paintChrome() {
@@ -452,37 +463,15 @@
     const avatar = avatarFor(currentProfile);
     paintAvatar(avatarBtn, avatar, currentUser ? name : "?");
     if (avatarBtn) {
-      avatarBtn.title = currentUser ? name + (currentUser.email ? " · " + currentUser.email : "") : "Sign in or manage account";
+      avatarBtn.title = currentUser ? name : "Sign in or manage account";
       avatarBtn.setAttribute("aria-label", currentUser ? "Account: " + name : "Sign in or manage account");
     }
-
-    function showWelcomeToast() {
-      if (!welcomeToast) return;
-      clearTimeout(welcomeToastTimer);
-      if (dialog && dialog.open) {
-        welcomeToast.classList.add("in-dialog");
-        dialog.insertBefore(welcomeToast, dialog.firstChild);
-      } else {
-        welcomeToast.classList.remove("in-dialog");
-      }
-      welcomeToast.hidden = false;
-      welcomeToast.classList.add("visible");
-      welcomeToastTimer = setTimeout(() => {
-        welcomeToast.classList.remove("visible");
-        welcomeToast.hidden = true;
-        welcomeToast.classList.remove("in-dialog");
-        const toast = $("toast");
-        if (toast && welcomeToast.parentNode === dialog) toast.after(welcomeToast);
-      }, 3000);
-    }
-
     if (popoverAvatar) paintAvatar(popoverAvatar, avatar, currentUser ? name : "?");
     if (popoverName) popoverName.textContent = currentUser ? name : "You";
-    if (popoverSub) popoverSub.textContent = currentUser ? (currentUser.email || "Signed in") : "Local workspace";
+    if (popoverSub) popoverSub.textContent = currentUser ? "Signed in" : "Local workspace";
 
     if (accountAvatar) paintAvatar(accountAvatar, avatar, name);
     if (accountName) accountName.textContent = name;
-    if (accountEmail) accountEmail.textContent = currentUser ? (currentUser.email || "") : "";
 
     if (profileUsername && currentProfile && currentProfile.username && view === "profile") {
       profileUsername.value = currentProfile.username;
@@ -508,14 +497,11 @@
 
   function authErrorMessage(error) {
     const raw = String(error && error.message || "");
-    if (/email not confirmed|not confirmed|confirm your email/i.test(raw)) {
-      return "Please confirm your email first. Check your inbox and spam folder, then sign in again.";
-    }
-    if (/already registered|already been registered/i.test(raw)) {
-      return "An account with that email already exists. Try signing in instead.";
+    if (/already registered|already been registered|user already exists/i.test(raw)) {
+      return "That display name is already taken. Try another one or sign in.";
     }
     if (/invalid login credentials/i.test(raw)) {
-      return "That email and password do not match. Check them and try again.";
+      return "That display name and password do not match. Check them and try again.";
     }
     if (/password.*(at least|least|6|characters)/i.test(raw)) {
       return "Use a password with at least 6 characters.";
@@ -555,6 +541,14 @@
         if (remote) {
           profile.username = String(remote.username || "").trim() || profile.username;
           profile.avatar = String(remote.avatar || "").trim() || profile.avatar;
+        } else if (profile.username) {
+          const saved = await saveRemoteProfile(
+            session.user.id,
+            profile.username,
+            profile.avatar || "preset:" + AVATARS[0].id,
+            token
+          );
+          if (saved.taken) profile.username = "";
         }
       } catch (error) {
         // The profiles table may not exist yet. The local copy still works.
@@ -641,45 +635,6 @@
     });
   }
 
-  if (confirmSigninBtn) {
-    confirmSigninBtn.addEventListener("click", () => {
-      setView("signin");
-      if (email) {
-        email.value = pendingEmail || confirmEmailEl?.textContent || "";
-        password.value = "";
-        setTimeout(() => password.focus(), 60);
-      }
-    });
-  }
-
-  if (resendBtn) {
-    resendBtn.addEventListener("click", async () => {
-      if (!client) return;
-      const address = pendingEmail || (email && email.value.trim());
-      if (!address) {
-        setMessage(confirmMessage, "Enter your email and create the account again.", true);
-        return;
-      }
-      resendBtn.disabled = true;
-      const original = resendBtn.textContent;
-      resendBtn.textContent = "Sending…";
-      try {
-        const response = await client.auth.resend({
-          type: "signup",
-          email: address,
-          options: { emailRedirectTo: redirectTo() }
-        });
-        if (response.error) throw response.error;
-        setMessage(confirmMessage, "Confirmation email sent again. Check your inbox.", false, true);
-      } catch (error) {
-        setMessage(confirmMessage, authErrorMessage(error), true);
-      } finally {
-        resendBtn.disabled = false;
-        resendBtn.textContent = original;
-      }
-    });
-  }
-
   if (form) {
     form.addEventListener("submit", async (event) => {
       event.preventDefault();
@@ -691,20 +646,30 @@
       submit.textContent = view === "signup" ? "Creating…" : "Signing in…";
       setMessage(message, "");
       try {
-        const credentials = { email: email.value.trim(), password: password.value };
+        const name = cleanName(username.value);
+        if (name.length < 3 || !NAME_RE.test(name)) {
+          setMessage(message, "Use a display name between 3 and 24 characters. Start and end with a letter or number.", true);
+          return;
+        }
+        const credentials = { email: authAlias(name), password: password.value };
         if (view === "signup") {
+          try {
+            if (await remoteNameTaken(name, "", "")) {
+              setMessage(message, "That display name is already taken. Try another one.", true);
+              return;
+            }
+          } catch (error) {
+            // Supabase Auth's deterministic alias still enforces uniqueness if profiles are unavailable.
+          }
           const result = await client.auth.signUp({
             ...credentials,
-            options: { emailRedirectTo: redirectTo() }
+            options: { data: { username: name, full_name: name } }
           });
           if (result.error) throw result.error;
-          pendingEmail = credentials.email;
           if (result.data && result.data.session) {
             await establishSession(result.data.session, { prompt: true });
           } else {
-            if (confirmEmailEl) confirmEmailEl.textContent = credentials.email;
-            setMessage(confirmMessage, "");
-            setView("confirm");
+            setMessage(message, "Supabase is requiring email confirmation. Turn off Confirm email in Authentication → Providers → Email so display-name accounts can sign in.", true);
           }
           password.value = "";
           showWelcomeToast();
@@ -716,15 +681,7 @@
           showWelcomeToast();
         }
       } catch (error) {
-        const raw = String(error && error.message || "");
-        if (/email not confirmed|not confirmed|confirm your email/i.test(raw) && email) {
-          pendingEmail = email.value.trim();
-          if (confirmEmailEl) confirmEmailEl.textContent = pendingEmail;
-          setMessage(confirmMessage, authErrorMessage(error), true);
-          setView("confirm");
-        } else {
-          setMessage(message, authErrorMessage(error), true);
-        }
+        setMessage(message, authErrorMessage(error), true);
       } finally {
         submit.disabled = false;
         submit.textContent = view === "signup" ? "Create account" : "Sign in";
@@ -744,7 +701,7 @@
         currentProfile = null;
         pendingAvatar = "preset:sun";
         profileNote = "";
-        if (email) email.value = "";
+        if (username) username.value = "";
         if (password) password.value = "";
         paintChrome();
         setView("signin");
@@ -828,6 +785,8 @@
       try {
         const token = await accessToken();
         let remoteUnavailable = !token;
+        const previousName = currentProfile && currentProfile.username;
+        const nameChanged = previousName && previousName.toLowerCase() !== name.toLowerCase();
         if (token) {
           try {
             if (await remoteNameTaken(name, currentUser.id, token)) {
@@ -837,9 +796,29 @@
           } catch (error) {
             remoteUnavailable = true;
           }
+        }
+        if (nameChanged) {
+          const { data, error } = await client.auth.updateUser({
+            email: authAlias(name),
+            data: { username: name, full_name: name }
+          });
+          if (error) throw error;
+          if (data && data.user) currentUser = withProfileMeta(data.user, { username: name, avatar: pendingAvatar });
+        }
+        if (token) {
           const avatar = pendingAvatar || "preset:sun";
           const remoteSave = await saveRemoteProfile(currentUser.id, name, avatar, token);
           if (remoteSave.taken) {
+            if (nameChanged) {
+              const { data, error } = await client.auth.updateUser({
+                email: authAlias(previousName),
+                data: { username: previousName, full_name: previousName }
+              });
+              if (error) {
+                throw new Error("That name was just taken, and the previous sign-in name could not be restored. " + authErrorMessage(error));
+              }
+              if (data && data.user) currentUser = withProfileMeta(data.user, currentProfile || {});
+            }
             setMessage(profileMessage, "That name was just taken. Try another one.", true);
             return;
           }
@@ -847,7 +826,6 @@
         }
 
         const avatar = pendingAvatar || "preset:sun";
-        const previousName = currentProfile && currentProfile.username;
         currentProfile = { username: name, avatar };
         currentUser = withProfileMeta(currentUser, currentProfile);
         saveLocalProfile({ id: currentUser.id, username: name, avatar });
@@ -855,15 +833,6 @@
           forgetName(previousName, currentUser.id);
         }
         rememberName(name, currentUser.id);
-
-        try {
-          const { data, error } = await client.auth.updateUser({
-            data: { username: name, full_name: name }
-          });
-          if (!error && data && data.user) currentUser = withProfileMeta(data.user, currentProfile);
-        } catch (error) {
-          // The local + profiles table copies are enough to keep going.
-        }
 
         profileNote = remoteUnavailable
           ? "Saved on this device. Run supabase.sql in Supabase to sync names and pictures across devices."

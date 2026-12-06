@@ -48,7 +48,7 @@ create policy "rooms delete" on public.rooms
 -- delete from public.rooms where updated_at < now() - interval '30 days';
 
 -- ---------------------------------------------------------------------------
--- Profiles: display name + picture chosen after the first sign-in.
+-- Profiles: display name + optional picture.
 --
 -- The unique username_lower column is what makes "type a name that is not
 -- already taken" work across devices. Photos are stored as small data URLs so
@@ -62,6 +62,9 @@ create table if not exists public.profiles (
   avatar text,
   updated_at timestamptz not null default now()
 );
+
+create unique index if not exists profiles_username_ci_unique
+  on public.profiles (lower(username));
 
 alter table public.profiles enable row level security;
 
