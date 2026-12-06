@@ -4911,20 +4911,11 @@ body, button, input, textarea, select { font-family: var(--ui-font); }
 
 /* Finish the games surface and shared document UI details. */
 #gamesView {
-  position: relative;
-  isolation: isolate;
   background-color: #fbfcfe;
-}
-#gamesView::before {
-  position: absolute;
-  z-index: -1;
-  inset: 0;
   background-image:
     linear-gradient(rgba(60,64,67,.055) 1px, transparent 1px),
     linear-gradient(90deg, rgba(60,64,67,.055) 1px, transparent 1px);
   background-size: 34px 34px;
-  content: "";
-  pointer-events: none;
   animation: hubGridDrift 24s linear infinite;
 }
 
@@ -5109,7 +5100,7 @@ body, button, input, textarea, select { font-family: var(--ui-font); }
   .share-dialog .dialog-header, .share-dialog .dialog-body { padding-right: 18px; padding-left: 18px; }
 }
 @media (prefers-reduced-motion: reduce) {
-  #gamesView::before, .tab-row.active, .save-state.saving .mi { animation: none !important; }
+  #gamesView, .tab-row.active, .save-state.saving .mi { animation: none !important; }
   .menu-popover, .option-popover, .palette-popover { animation: none !important; }
   .tab-row, .docs-new-card, .profile-avatar-choice { transition: none !important; }
   .game-favorite-btn { transition: none !important; }
@@ -5278,7 +5269,7 @@ body, button, input, textarea, select { font-family: var(--ui-font); }
   75% { background-position: 0 34px, 34px 0; }
 }
 html.hub-grid-static .app-hub-view::before { animation: none; }
-html.hub-grid-static #gamesView::before { animation: none; }
+html.hub-grid-static #gamesView { animation: none; }
 .hub-hero {
   display: flex;
   align-items: center;
