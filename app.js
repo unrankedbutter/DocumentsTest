@@ -5831,6 +5831,11 @@
   }
 
   let linkgenGenerating = false;
+  const LINKGEN_SERVICE_HOST = "starry-dahlia-5sxa.here.now";
+
+  function isLinkgenServiceAvailable() {
+    return window.location.hostname.toLowerCase() === LINKGEN_SERVICE_HOST;
+  }
 
   function updateLinkgenControls() {
     const view = $("#linkgenView");
@@ -5851,6 +5856,10 @@
   }
 
   function openLinkgenTab() {
+    if (!isLinkgenServiceAvailable()) {
+      toast("The Link Generator is available on the main Docs site: https://" + LINKGEN_SERVICE_HOST + "/", "error");
+      return;
+    }
     if (!window.PaperDocsAuth || !window.PaperDocsAuth.user) {
       if (window.PaperDocsAuth) window.PaperDocsAuth.open();
       toast("Sign in to a Docs account to use the link generator.", "error");
@@ -5880,7 +5889,7 @@
   }
 
   async function fetchLinkgenJson(path, options, action) {
-    const response = await fetch(path, options);
+    const response = await fetch(path, { ...options, cache: "no-store" });
     let payload;
     try {
       payload = await response.json();
@@ -5944,7 +5953,10 @@
       if (!metadata || typeof metadata.path !== "string" || !Number.isFinite(Number(metadata.size))) {
         throw new Error("The live site returned invalid file metadata.");
       }
-      const response = await fetch("/api/linkgen/source-file/" + encodeLinkgenSitePath(metadata.path));
+      const response = await fetch("/api/linkgen/source-file/" + encodeLinkgenSitePath(metadata.path), {
+        method: "GET",
+        cache: "no-store"
+      });
       if (!response.ok) {
         throw new Error("Could not read " + metadata.path + " (HTTP " + response.status + ").");
       }
@@ -6023,6 +6035,11 @@
     const status = view && view.querySelector("#linkgenStatus");
     const results = view && view.querySelector("#linkgenResults");
     if (!countSelect || !status || !results) return;
+    if (!isLinkgenServiceAvailable()) {
+      status.textContent = "The Link Generator is only available on the main Docs site: https://" + LINKGEN_SERVICE_HOST + "/";
+      status.classList.add("error");
+      return;
+    }
     if (!window.PaperDocsAuth || !window.PaperDocsAuth.user) {
       status.textContent = "Sign in to your Docs account to generate links.";
       status.classList.add("error");
