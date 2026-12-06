@@ -134,7 +134,7 @@
         fromBase64(envelope.ciphertext)
       );
     } catch (error) {
-      throw new Error("That passphrase did not unlock this vault.");
+      throw new Error("That access code did not unlock this vault.");
     }
     const decoded = JSON.parse(decoder.decode(plaintext));
     if (!Array.isArray(decoded)) throw new Error("The vault contents are not valid.");
@@ -229,12 +229,12 @@
     const card = create("section", "hub-card vault-gate");
     const title = hasVault ? "Open your password vault" : "Create your password vault";
     const description = hasVault
-      ? "Enter your vault passphrase to unlock and view your saved passwords. This is separate from your Docs account password."
-      : "Create a separate passphrase that you will use to unlock and view your saved passwords. Use at least 8 characters.";
+      ? "Enter your vault access code to unlock and view your saved passwords. This is separate from your Docs account password."
+      : "Create a separate vault access code that you will use to unlock and view your saved passwords. Use at least 8 characters.";
     card.append(create("h2", "", title), create("p", "hub-description", description));
     const form = create("form", "vault-gate-form");
     form.noValidate = true;
-    const passLabel = create("label", "", hasVault ? "Vault passphrase" : "Create vault passphrase");
+    const passLabel = create("label", "", hasVault ? "Vault access code" : "Create vault access code");
     passLabel.htmlFor = "vaultPassphrase";
     const passphrase = create("input");
     passphrase.id = "vaultPassphrase";
@@ -242,11 +242,11 @@
     passphrase.autocomplete = hasVault ? "current-password" : "new-password";
     passphrase.required = true;
     passphrase.minLength = 8;
-    passphrase.placeholder = hasVault ? "Enter your vault passphrase" : "At least 8 characters";
+    passphrase.placeholder = hasVault ? "Enter your vault access code" : "At least 8 characters";
     form.append(passLabel, passphrase);
     let confirmation = null;
     if (!hasVault) {
-      const confirmLabel = create("label", "", "Confirm vault passphrase");
+      const confirmLabel = create("label", "", "Confirm vault access code");
       confirmLabel.htmlFor = "vaultPassphraseConfirm";
       confirmation = create("input");
       confirmation.id = "vaultPassphraseConfirm";
@@ -254,7 +254,7 @@
       confirmation.autocomplete = "new-password";
       confirmation.required = true;
       confirmation.minLength = 8;
-      confirmation.placeholder = "Enter the vault passphrase again";
+      confirmation.placeholder = "Enter the vault access code again";
       form.append(confirmLabel, confirmation);
     }
     const message = create("p", "hub-status");
@@ -268,12 +268,12 @@
       event.preventDefault();
       const value = passphrase.value;
       if (value.length < 8) {
-        message.textContent = "Use a passphrase with at least 8 characters.";
+        message.textContent = "Use an access code with at least 8 characters.";
         message.classList.add("is-error");
         return;
       }
       if (confirmation && value !== confirmation.value) {
-        message.textContent = "The passphrases do not match.";
+        message.textContent = "The access codes do not match.";
         message.classList.add("is-error");
         return;
       }
@@ -532,7 +532,7 @@
     renderHeader(shell);
     if (!user) {
       const signIn = create("section", "hub-card hub-signin-card");
-      signIn.append(create("h2", "", "Sign in to open your vault"), create("p", "hub-description", "Your vault is encrypted on this device and associated with your account. After you sign in, your Docs password can be saved here using your separate vault passphrase."));
+      signIn.append(create("h2", "", "Sign in to open your vault"), create("p", "hub-description", "Your vault is encrypted on this device and associated with your account. After you sign in, your Docs password can be saved here using your separate vault access code."));
       const action = actionButton("Sign in", "login", "signin", "hub-button primary");
       action.addEventListener("click", () => window.PaperDocsAuth && window.PaperDocsAuth.open());
       signIn.append(action);
@@ -559,7 +559,7 @@
     }
     if (!vaultKey) renderGate(shell, Boolean(envelope));
     else renderUnlocked(shell);
-    const privacy = create("p", "hub-footnote", "This vault uses AES-GCM encryption in your browser. After sign-in, your Docs password is saved here encrypted when the vault is unlocked. If it is locked, the password stays in memory for up to five minutes; it is never synced. The separate vault passphrase is never stored. If you lose it, the encrypted entries cannot be recovered.");
+    const privacy = create("p", "hub-footnote", "This vault uses AES-GCM encryption in your browser. After sign-in, your Docs password is saved here encrypted when the vault is unlocked. If it is locked, the password stays in memory for up to five minutes; it is never synced. The separate vault access code is never stored. If you lose it, the encrypted entries cannot be recovered.");
     shell.append(privacy);
     container.append(shell);
     if (!boundContainers.has(container)) {
