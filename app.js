@@ -6,6 +6,7 @@
   const DB_KEY = "paperdocs.db.v1";
   const UI_KEY = "paperdocs.ui.v1";
   const MAX_VERSIONS = 12;
+  const MAX_RECENT_GAMES = 6;
   const VERSION_INTERVAL = 5 * 60 * 1000;
 
   const FONTS = [
@@ -686,7 +687,9 @@
           spellcheck: parsed.spellcheck !== false,
           headerCollapsed: Boolean(parsed.headerCollapsed),
           gameFavorites: Array.isArray(parsed.gameFavorites) ? parsed.gameFavorites.filter((id) => typeof id === "string") : [],
-          recentGames: Array.isArray(parsed.recentGames) ? parsed.recentGames.filter((id) => typeof id === "string").slice(0, 8) : []
+          recentGames: Array.isArray(parsed.recentGames)
+            ? Array.from(new Set(parsed.recentGames.filter((id) => typeof id === "string"))).slice(0, MAX_RECENT_GAMES)
+            : []
         };
       }
     } catch (error) {
@@ -2062,6 +2065,7 @@
       const active = tab.id === activeDoc.activeTabId;
       const name = tab.type === "games" ? "Games" : (tab.title || ("Tab " + (index + 1)));
       const tabIcons = {
+        help: "help",
         games: "sports_esports",
         friends: "group",
         profile: "account_circle",
@@ -4521,7 +4525,7 @@
         transformSelectedText("sort");
         break;
       case "help":
-        openHelpDialog();
+        openUtilityTab("help");
         break;
       case "keyboard-shortcuts":
         openKeyboardShortcuts();
@@ -5713,7 +5717,7 @@
 
   /* ------------------------------------------------------------ command palette */
   const COMMANDS = [
-    { id: "help", label: "#help", detail: "Show available commands", usage: "#help" },
+    { id: "help", label: "#help", detail: "Open the command reference", usage: "#help" },
     { id: "games", label: "#games", detail: "Open the Games tab", usage: "#games" },
     { id: "friends", label: "#friends", detail: "Open your Friends page", usage: "#friends" },
     { id: "profile", label: "#profile", detail: "Open your Profile page", usage: "#profile" },
@@ -5817,7 +5821,7 @@
     doc.focus({ preventScroll: true });
 
     if (commandId === "help") {
-      showHelpDialog();
+      openUtilityTab("help");
       return;
     }
     if (commandId === "games") {
@@ -5860,6 +5864,7 @@
 
   /* ------------------------------------------------------------ special tabs */
   const UTILITY_PAGES = {
+    help: { title: "Help", element: "helpView" },
     friends: { title: "Friends", element: "friendsView" },
     profile: { title: "Profile", element: "profileView" },
     settings: { title: "Settings", element: "settingsView" },
@@ -5953,7 +5958,9 @@
     if (isGames) renderGamesGrid();
     else if (isUtilityPage) {
       const element = document.getElementById(UTILITY_PAGES[pageType].element);
-      if (pageType === "friends" && window.PaperDocsFriends) {
+      if (pageType === "help") {
+        renderHelpPage(element);
+      } else if (pageType === "friends" && window.PaperDocsFriends) {
         window.PaperDocsFriends.render(element, { onJoinPartyInvite: joinPartyFromInvite });
       } else if (pageType === "passwords" && window.PaperDocsVault) {
         window.PaperDocsVault.render(element);
@@ -6004,7 +6011,7 @@
   }
 
   function recordGamePlayed(game) {
-    ui.recentGames = [game.id, ...ui.recentGames.filter((id) => id !== game.id)].slice(0, 8);
+    ui.recentGames = [game.id, ...ui.recentGames.filter((id) => id !== game.id)].slice(0, MAX_RECENT_GAMES);
     persistUI();
     renderGamesGrid();
   }
@@ -6565,23 +6572,49 @@
     }
   }
 
-  function showHelpDialog() {
-    const rows = COMMANDS.map((command) => (
-      '<div class="command-help-row">' +
-      '<div class="command-help-key">' + escapeHTML(command.usage || command.label) + "</div>" +
-      '<div class="command-help-copy">' + escapeHTML(command.detail) + "</div>" +
-      "</div>"
-    )).join("");
-    showDialog({
-      title: "Commands",
-      body: '<p class="dialog-copy">Type a command anywhere in the document and press Enter. Press Escape to dismiss the command menu.</p>' +
-        '<div class="command-help-list">' + rows + "</div>",
-      footer: '<button class="btn text" type="button" data-action="close-dialog">Close</button>',
-      focus: '[data-action="close-dialog"]',
-      onMount() {
-        $('[data-action="close-dialog"]').addEventListener("click", closeDialog);
-      }
+  function renderHelpPage(container) {
+    if (!container) return;
+    const shell = document.createElement("div");
+    shell.className = "hub-shell help-shell";
+
+    const hero = document.createElement("header");
+    hero.className = "hub-hero";
+    const icon = document.createElement("span");
+    icon.className = "hub-hero-icon mi";
+    icon.textContent = "help";
+    icon.setAttribute("aria-hidden", "true");
+    const intro = document.createElement("div");
+    const eyebrow = document.createElement("p");
+    eyebrow.className = "hub-eyebrow";
+    eyebrow.textContent = "QUICK REFERENCE";
+    const title = document.createElement("h1");
+    title.textContent = "Help & commands";
+    const description = document.createElement("p");
+    description.textContent = "Type a command in the document and press Enter to run it. Start with # to see matching commands.";
+    intro.append(eyebrow, title, description);
+    hero.append(icon, intro);
+
+    const card = document.createElement("section");
+    card.className = "hub-card";
+    const heading = document.createElement("h2");
+    heading.textContent = "Available commands";
+    const list = document.createElement("div");
+    list.className = "command-help-list";
+    COMMANDS.forEach((command) => {
+      const row = document.createElement("div");
+      row.className = "command-help-row";
+      const usage = document.createElement("div");
+      usage.className = "command-help-key";
+      usage.textContent = command.usage || command.label;
+      const detail = document.createElement("div");
+      detail.className = "command-help-copy";
+      detail.textContent = command.detail;
+      row.append(usage, detail);
+      list.appendChild(row);
     });
+    card.append(heading, list);
+    shell.append(hero, card);
+    container.replaceChildren(shell);
   }
 
   window.PaperDocsOpenPage = openUtilityTab;

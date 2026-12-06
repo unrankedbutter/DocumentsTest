@@ -5282,6 +5282,7 @@ body, button, input, textarea, select { font-family: var(--ui-font); }
 .hub-card h2 { margin: 0; color: #202124; font-size: 18px; font-weight: 600; }
 .hub-description, .hub-card > p:not(.hub-eyebrow) { color: #5f6368; font-size: 13px; line-height: 1.6; }
 .hub-card-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.help-shell .hub-card h2 { margin-bottom: 12px; }
 .hub-button {
   display: inline-flex;
   align-items: center;
