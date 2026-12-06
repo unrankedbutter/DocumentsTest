@@ -807,17 +807,11 @@
 
   /* --------------------------------------------------------------- parties */
 
-  function requireParty() {
-    if (!session || !session.room || !session.room.party) {
-      throw new Error("There is no active party.");
-    }
-    return session.room.party;
-  }
-
   async function startParty({ gameId, gameName, maxPlayers = 2 }) {
     if (!session) throw new Error("Share the document before starting a party.");
     if (session.role !== "owner") throw new Error("Only the document owner can start a party.");
     const updater = (room) => {
+      if (room.party) throw new Error("A party is already active. End it before starting another.");
       room.party = normalizeParty({
         id: uid("party"),
         gameId,
@@ -851,6 +845,7 @@
       const party = room.party;
       if (!party) throw new Error("There is no active party.");
       if (party.members.some((member) => member.id === CLIENT_ID)) return;
+      if (party.status !== "lobby") throw new Error("This party has already started.");
       if (party.maxPlayers > 0 && party.members.length >= party.maxPlayers) throw new Error("This party is full.");
       const used = new Set(party.members.map((member) => member.playerIndex).filter((index) => index >= 0));
       let playerIndex = 0;
@@ -900,8 +895,10 @@
     const updater = (room) => {
       const party = room.party;
       if (!party) throw new Error("There is no active party.");
+      if (party.status !== "lobby") throw new Error("The party game has already started.");
       const member = party.members.find((item) => item.id === CLIENT_ID);
-      if (member) member.ready = Boolean(ready);
+      if (!member) throw new Error("Join the party before changing your ready status.");
+      member.ready = Boolean(ready);
       party.updatedAt = Date.now();
     };
     const room = session.remote
@@ -915,17 +912,15 @@
   async function startPartyGame() {
     if (!session) throw new Error("Join a party first.");
     if (session.role !== "owner") throw new Error("Only the document owner can start the game.");
-    const party = requireParty();
-    if (party.members.length < 2) {
-      throw new Error("Wait for at least one more player to join.");
-    }
-    if (!party.members.every((member) => member.ready)) {
-      throw new Error("Everyone needs to be ready first.");
-    }
     const updater = (room) => {
-      if (!room.party) throw new Error("There is no active party.");
-      room.party.status = "playing";
-      room.party.updatedAt = Date.now();
+      const party = room.party;
+      if (!party) throw new Error("There is no active party.");
+      if (party.hostId !== CLIENT_ID) throw new Error("Only the party host can start the game.");
+      if (party.status !== "lobby") throw new Error("This party has already started.");
+      if (party.members.length < 2) throw new Error("Wait for at least one more player to join.");
+      if (!party.members.every((member) => member.ready)) throw new Error("Everyone needs to be ready first.");
+      party.status = "playing";
+      party.updatedAt = Date.now();
     };
     const room = session.remote
       ? await mutateRemoteRoom(session.code, updater)
@@ -935,20 +930,24 @@
     return room.party;
   }
 
-  async function pushPartyGame({ game, scores }) {
+  async function pushPartyGame({ partyId, gameId, game, scores }) {
     if (!session) return null;
+    const activeSession = session;
+    const code = activeSession.code;
     const updater = (room) => {
       const party = room.party;
-      if (!party || party.status !== "playing") return false;
+      if (!party || party.id !== partyId || party.gameId !== gameId || party.status !== "playing") return false;
       if (!party.members.some((member) => member.id === CLIENT_ID)) return false;
+      if (!game || typeof game !== "object" || Array.isArray(game)) return false;
       party.game = clone(game);
       if (scores && typeof scores === "object") party.scores = clone(scores);
       party.gameUpdatedBy = CLIENT_ID;
       party.updatedAt = Date.now();
     };
-    const room = session.remote
-      ? await mutateRemoteRoom(session.code, updater)
-      : mutateLocalRoom(session.code, updater);
+    const room = activeSession.remote
+      ? await mutateRemoteRoom(code, updater)
+      : mutateLocalRoom(code, updater);
+    if (session !== activeSession) return null;
     trackRoom(room);
     return room.party;
   }

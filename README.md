@@ -7,18 +7,20 @@ A standalone, local-first document editor with a familiar Docs-style layout. New
 ## Features
 
 - Rich-text editing with headings, lists, checklists, alignment, indentation, links, tables, images, and page breaks
-- Font family, font size, text color, highlight color, line spacing, and paragraph spacing
+- Font family, 1-96 pt font sizes, text color, highlight color, line spacing, and paragraph spacing
 - Document tabs with add, rename, duplicate, delete, and per-tab content and comments
 - Document outline generated from the active tab's headings
 - Find and replace with match highlighting
 - Comments anchored to selected text
 - Autosave to browser local storage, plus version history (up to 12 recent versions)
 - Multiple local documents with search, open, copy, rename, move, and delete
+- Docs home with recent documents and one-click blank-document creation
 - Page setup for Letter, A4, Legal, and Tabloid, portrait or landscape, margins, and page color
 - Zoom controls, print layout toggle, ruler with draggable margins, and full screen
 - Live shared rooms with room codes, an invite link, Editor/Viewer roles, participant presence, and owner controls
 - Typing, formatting, tabs, and titles sync live; Viewers get a read-only document
 - Party Mode for supported games: lobby, ready-up, synchronized play, scores, and leaderboard
+- Recently played games, per-game favorites that can be toggled from game cards or the player, and a favorites filter
 - Commands typed in the document (`#help`, `#games`, `#share`, `#join CODE`, `#leave`)
 - Downloads as HTML, plain text, or Word-compatible `.doc`, plus legacy self-contained share links
 - Import `.html` and `.txt` files, paste or drop images, and print documents
@@ -142,7 +144,7 @@ Type a command in the document and press **Enter**.
 | --- | --- |
 | Save now | `Ctrl+S` |
 | Open document | `Ctrl+O` |
-| New document | `Ctrl+Alt+N` |
+| New document | `Ctrl+Shift+N` (or `Ctrl+Alt+N`) |
 | Print | `Ctrl+P` |
 | Find and replace | `Ctrl+H` |
 | Word count | `Ctrl+Shift+C` |
@@ -152,6 +154,8 @@ Type a command in the document and press **Enter**.
 | Select all | `Ctrl+A` |
 | Insert page break | `Ctrl+Enter` |
 | Keyboard shortcuts | `Ctrl+/` |
+
+Some browsers reserve `Ctrl+Shift+N` for a browser window; use `Ctrl+Alt+N` if the new-document shortcut is intercepted.
 
 ## Font licenses
 

@@ -14,7 +14,7 @@
     "Tahoma", "Times New Roman", "Trebuchet MS", "Verdana"
   ];
 
-  const FONT_SIZES = [6, 7, 8, 9, 10, 11, 12, 14, 18, 24, 30, 36, 48, 60, 72, 96];
+  const FONT_SIZES = Array.from({ length: 96 }, (_, index) => index + 1);
 
   const PALETTE = [
     "#000000", "#434343", "#666666", "#999999", "#b7b7b7", "#cccccc", "#d9d9d9", "#efefef", "#f3f3f3", "#ffffff",
@@ -537,6 +537,8 @@
   const verticalRulerTicks = $("#verticalRulerTicks");
   const gamesView = $("#gamesView");
   const gamesGrid = $("#gamesGrid");
+  const gamesRecentSection = $("#gamesRecentSection");
+  const gamesRecentGrid = $("#gamesRecentGrid");
   const gamesSearch = $("#gamesSearch");
   const gamesPartyFilter = $("#gamesPartyFilter");
   const gamesEmpty = $("#gamesEmpty");
@@ -544,6 +546,7 @@
   const gameFrame = $("#gameFrame");
   const gamePlayerTitle = $("#gamePlayerTitle");
   const gameCloseBtn = $("#gameCloseBtn");
+  const gameFavoriteBtn = $("#gameFavoriteBtn");
   const gameFullscreenBtn = $("#gameFullscreenBtn");
   const gamePartyBtn = $("#gamePartyBtn");
   const gamePartyBtnText = $("#gamePartyBtnText");
@@ -561,7 +564,17 @@
   /* ----------------------------------------------------------------- state */
 
   let db = null;
-  let ui = { zoom: 100, zoomMode: "custom", showRuler: true, printLayout: true, outline: true, spellcheck: true, headerCollapsed: false };
+  let ui = {
+    zoom: 100,
+    zoomMode: "custom",
+    showRuler: true,
+    printLayout: true,
+    outline: true,
+    spellcheck: true,
+    headerCollapsed: false,
+    gameFavorites: [],
+    recentGames: []
+  };
   let activeDoc = null;
   let editingMode = "editing";
   let savedRange = null;
@@ -574,6 +587,7 @@
   let pendingCommentRange = null;
   let activeCommentId = null;
   let pendingFontSize = null;
+  let pendingFontRange = null;
   let paintMode = false;
   let paintStyle = null;
   let findState = { query: "", caseSensitive: false, ranges: [], index: -1, open: false };
@@ -598,6 +612,9 @@
   let gameFrameReady = false;
   let lastGamePartySent = "";
   let partyPushTimer = null;
+  let partyPushPending = null;
+  let partyPushInFlight = false;
+  let partySyncErrorShown = false;
 
   function isSharedDoc() {
     return Boolean(collab && collab.session && activeDoc && activeDoc.roomCode);
@@ -667,7 +684,9 @@
           printLayout: parsed.printLayout !== false,
           outline: parsed.outline !== undefined ? Boolean(parsed.outline) : window.innerWidth >= 960,
           spellcheck: parsed.spellcheck !== false,
-          headerCollapsed: Boolean(parsed.headerCollapsed)
+          headerCollapsed: Boolean(parsed.headerCollapsed),
+          gameFavorites: Array.isArray(parsed.gameFavorites) ? parsed.gameFavorites.filter((id) => typeof id === "string") : [],
+          recentGames: Array.isArray(parsed.recentGames) ? parsed.recentGames.filter((id) => typeof id === "string").slice(0, 8) : []
         };
       }
     } catch (error) {
@@ -881,6 +900,7 @@
     activeCommentId = null;
     paintMode = false;
     pendingFontSize = null;
+    pendingFontRange = null;
     lastVersionAt = (next.versions[0] && next.versions[0].at) || 0;
 
     const tab = getActiveTab(next);
@@ -1593,9 +1613,22 @@
   function currentFontSize() {
     const el = getCaretElement();
     if (!el) return 11;
+    const sel = window.getSelection();
+    if (pendingFontSize && isPendingFontCaret(sel)) {
+      return pendingFontSize;
+    }
     const px = parseFloat(getComputedStyle(el).fontSize);
     if (!px) return 11;
     return Math.round(px * 0.75 * 10) / 10;
+  }
+
+  function isPendingFontCaret(sel) {
+    if (!sel || !sel.isCollapsed) return false;
+    if (pendingFontRange &&
+        sel.anchorNode === pendingFontRange.startContainer &&
+        sel.anchorOffset === pendingFontRange.startOffset) return true;
+    const el = getCaretElement();
+    return Boolean(el && el.closest('font[size="7"]'));
   }
 
   function updateToolbarState() {
@@ -1625,11 +1658,11 @@
     fontLabel.textContent = font;
     $$('.font-option[data-font]').forEach((item) => item.classList.toggle("selected", item.dataset.font === font));
 
-    const size = currentFontSize();
+    const size = Math.round(currentFontSize());
     if (sizeInput && document.activeElement !== sizeInput) {
-      sizeInput.value = String(Math.round(size * 10) / 10).replace(/\.0$/, "");
+      sizeInput.value = String(size);
     }
-    $$('.size-option[data-size]').forEach((item) => item.classList.toggle("selected", Number(item.dataset.size) === Math.round(size)));
+    $$('.size-option[data-size]').forEach((item) => item.classList.toggle("selected", Number(item.dataset.size) === size));
 
     if (alignIcon) {
       let alignName = "format_align_left";
@@ -1718,13 +1751,25 @@
 
   function convertPendingFontTags() {
     if (!pendingFontSize) return;
-    const fonts = $$('font[size="7"]', doc);
-    fonts.forEach((font) => {
-      const span = document.createElement("span");
-      span.style.fontSize = pendingFontSize + "pt";
-      while (font.firstChild) span.appendChild(font.firstChild);
-      font.replaceWith(span);
-    });
+    const el = getCaretElement();
+    const font = el && el.closest('font[size="7"]');
+    if (!font) return;
+    const sel = window.getSelection();
+    const caretInFont = Boolean(sel && sel.isCollapsed && font.contains(sel.anchorNode));
+    const span = document.createElement("span");
+    span.style.fontSize = pendingFontSize + "pt";
+    while (font.firstChild) span.appendChild(font.firstChild);
+    font.replaceWith(span);
+    if (caretInFont) {
+      const range = document.createRange();
+      range.selectNodeContents(span);
+      range.collapse(false);
+      sel.removeAllRanges();
+      sel.addRange(range);
+      savedRange = range.cloneRange();
+    }
+    pendingFontSize = null;
+    pendingFontRange = null;
   }
 
   function runCommand(command, value = null) {
@@ -1764,6 +1809,11 @@
 
   function applyFontSize(size) {
     if (!canEdit()) return;
+    const fontSize = Number(size);
+    if (!Number.isInteger(fontSize) || fontSize < 1 || fontSize > 96) {
+      toast("Choose a whole-number font size from 1 to 96.", "error");
+      return;
+    }
     if (!restoreSelection()) return;
     const sel = window.getSelection();
     if (!sel || !sel.rangeCount) return;
@@ -1771,16 +1821,18 @@
       try {
         document.execCommand("styleWithCSS", false, false);
         document.execCommand("fontSize", false, "7");
-        pendingFontSize = size;
+        pendingFontSize = fontSize;
+        pendingFontRange = sel.getRangeAt(0).cloneRange();
         updateToolbarState();
         scheduleSave();
       } catch (error) {
         toast("Could not change the font size.", "error");
       }
     } else {
-      const applied = wrapSelectionWithStyle({ fontSize: size + "pt" });
+      const applied = wrapSelectionWithStyle({ fontSize: fontSize + "pt" });
       if (applied) {
         pendingFontSize = null;
+        pendingFontRange = null;
         afterEdit();
       }
     }
@@ -2226,7 +2278,7 @@
   /* --------------------------------------------------------------- popovers */
 
   const MENUS_CATALOG = [
-    { label: "New document", icon: "add", action: "new-doc", shortcut: "Ctrl+Alt+N" },
+    { label: "New document", icon: "add", action: "new-doc", shortcut: "Ctrl+Shift+N" },
     { label: "Open document", icon: "folder_open", action: "open-doc", shortcut: "Ctrl+O" },
     { label: "Make a copy", icon: "content_copy", action: "make-copy" },
     { label: "Share", icon: "person_add", action: "share-doc" },
@@ -2934,8 +2986,11 @@
     dialogTitle.textContent = title;
     dialogBody.innerHTML = body;
     dialogFooter.innerHTML = footer;
-    dialog.classList.toggle("wide", className === "wide");
-    dialog.classList.toggle("modeless", Boolean(modeless));
+    const variants = new Set(String(className).split(/\s+/).filter(Boolean));
+    dialog.classList.toggle("wide", variants.has("wide"));
+    dialog.classList.toggle("share-dialog", variants.has("share-dialog"));
+    dialog.classList.toggle("home-dialog", variants.has("home-dialog"));
+    dialog.classList.toggle("modeless", Boolean(modeless || variants.has("modeless")));
     if (dialog.open && dialog.classList.contains("modeless") !== Boolean(modeless)) {
       if (findState.open) clearFindHighlights();
       dialog.close();
@@ -3085,7 +3140,7 @@
 
     showDialog({
       title: "Share “" + (activeDoc.title || "Untitled document") + "”",
-      className: "wide",
+      className: "wide share-dialog",
       body,
       footer,
       focus: preserve ? null : (shared ? null : "#shareDefaultRole"),
@@ -3225,16 +3280,22 @@
     saveActive();
     let query = initialQuery;
     showDialog({
-      title: "Open a document",
-      className: "wide",
-      body: '<div class="find-bar" style="margin-bottom:6px"><span class="mi" style="color:#5f6368">search</span>' +
-        '<input class="form-field" id="docsSearch" type="search" placeholder="Search documents" value="' + escapeAttr(initialQuery) + '" style="height:38px;border:1px solid #c4c7c5;border-radius:5px;padding:0 10px;width:100%">' +
-        "</div><div class=\"doc-list\" id=\"docsList\"></div>",
+      title: "Docs home",
+      className: "wide home-dialog",
+      body: '<div class="docs-home-hero">' +
+        '<div class="docs-home-intro"><span class="docs-home-eyebrow">YOUR WORKSPACE</span><h3>Pick up where you left off</h3>' +
+        '<p>Open a recent document or start with a blank page.</p></div>' +
+        '<button class="docs-new-card" type="button" id="newDocFromDialog"><span class="mi" aria-hidden="true">add</span>' +
+        '<span><strong>Blank document</strong><small>Create a new document</small></span></button>' +
+        '</div><div class="docs-home-section-title"><h3>Recent documents</h3></div>' +
+        '<label class="docs-home-search" for="docsSearch"><span class="mi" aria-hidden="true">search</span>' +
+        '<input id="docsSearch" type="search" placeholder="Search documents" value="' + escapeAttr(initialQuery) + '"></label>' +
+        '<div class="doc-list" id="docsList"></div>',
       footer: dialogFooterButtons(
         '<button class="btn text" type="button" id="uploadDocBtn">Upload file</button>',
-        '<button class="btn" type="button" id="newDocFromDialog">New document</button>' +
         '<button class="btn primary" type="button" data-docs-done>Done</button>'
       ),
+      focus: "#docsSearch",
       onMount() {
         const search = $("#docsSearch");
         const list = $("#docsList");
@@ -3658,7 +3719,7 @@
 
   function openKeyboardShortcuts() {
     const groups = [
-      ["Essentials", [["Save", "Ctrl+S"], ["Open", "Ctrl+O"], ["New document", "Ctrl+Alt+N"], ["Print", "Ctrl+P"], ["Find and replace", "Ctrl+H"], ["Word count", "Ctrl+Shift+C"]]],
+      ["Essentials", [["Save", "Ctrl+S"], ["Open", "Ctrl+O"], ["New document", "Ctrl+Shift+N"], ["Print", "Ctrl+P"], ["Find and replace", "Ctrl+H"], ["Word count", "Ctrl+Shift+C"]]],
       ["Formatting", [["Bold", "Ctrl+B"], ["Italic", "Ctrl+I"], ["Underline", "Ctrl+U"], ["Strikethrough", "Alt+Shift+5"], ["Insert link", "Ctrl+K"], ["Clear formatting", "Ctrl+\\"]]],
       ["Editing", [["Undo", "Ctrl+Z"], ["Redo", "Ctrl+Y"], ["Comment", "Ctrl+Alt+M"], ["Select all", "Ctrl+A"], ["Insert page break", "Ctrl+Enter"], ["Help shortcuts", "Ctrl+/"]]]
     ];
@@ -4476,7 +4537,7 @@
     if (!canEdit()) return;
     if (!restoreSelection() && !selectionInsideDoc()) doc.focus();
     const cur = Math.round(currentFontSize()) || 11;
-    const next = clamp(cur + delta, 6, 400);
+    const next = clamp(cur + delta, 1, 96);
     applyFontSize(next);
   }
 
@@ -4952,6 +5013,10 @@
     document.addEventListener("selectionchange", () => {
       if (selectionInsideDoc()) {
         const sel = window.getSelection();
+        if (pendingFontSize && !isPendingFontCaret(sel)) {
+          pendingFontSize = null;
+          pendingFontRange = null;
+        }
         if (sel && sel.rangeCount) savedRange = sel.getRangeAt(0).cloneRange();
         updateToolbarState();
       }
@@ -5031,14 +5096,32 @@
     if (collapseHeaderBtn) collapseHeaderBtn.addEventListener("click", toggleHeaderCollapse);
 
     if (sizeInput) {
+      let dirty = false;
+      const commitFontSize = () => {
+        if (!dirty) return;
+        dirty = false;
+        const parsed = Number(sizeInput.value);
+        if (!Number.isInteger(parsed) || parsed < 1 || parsed > 96) {
+          sizeInput.value = String(Math.round(currentFontSize()));
+          toast("Choose a whole-number font size from 1 to 96.", "error");
+          return;
+        }
+        applyFontSize(parsed);
+        sizeInput.value = String(parsed);
+      };
+      sizeInput.addEventListener("input", () => {
+        dirty = true;
+      });
+      sizeInput.addEventListener("change", commitFontSize);
       sizeInput.addEventListener("keydown", (event) => {
         if (event.key === "Enter") {
           event.preventDefault();
-          const parsed = clamp(Number(sizeInput.value) || 11, 6, 400);
-          applyFontSize(parsed);
+          commitFontSize();
           doc.focus({ preventScroll: true });
         } else if (event.key === "Escape") {
+          dirty = false;
           closePopover();
+          restoreSelection();
           updateToolbarState();
           doc.focus({ preventScroll: true });
         }
@@ -5310,6 +5393,12 @@
       const key = event.key.toLowerCase();
       const inField = event.target.matches("input, textarea, select");
 
+      if (mod && event.shiftKey && !event.altKey && key === "n" && !inField) {
+        event.preventDefault();
+        createNewDoc();
+        toast("New document created");
+        return;
+      }
       if (mod && event.altKey && key === "n") {
         event.preventDefault();
         createNewDoc();
@@ -5476,6 +5565,7 @@
 
     gameCloseBtn.addEventListener("click", closeGamePlayer);
     gameFullscreenBtn.addEventListener("click", toggleGameFullscreen);
+    if (gameFavoriteBtn) gameFavoriteBtn.addEventListener("click", toggleActiveGameFavorite);
     gamePartyBtn.addEventListener("click", async () => {
       const game = activePartyGameId ? gameById(activePartyGameId) : null;
       if (!game || !game.partyMode) return;
@@ -5544,29 +5634,38 @@
       }
       if (data.type !== "paperdocs:state") return;
       const party = currentParty();
-      if (!party || party.status !== "playing") return;
+      if (!gameFrameReady || !party || party.status !== "playing" || party.gameId !== activePartyGameId) return;
       const member = partySelf(party);
       if (!member) return;
       const payload = data.payload && typeof data.payload === "object" ? data.payload : {};
-      if (!payload.state || typeof payload.state !== "object") return;
-      clearTimeout(partyPushTimer);
-      partyPushTimer = setTimeout(() => {
-        if (!collab || !collab.session) return;
-        collab.pushPartyGame({ game: payload.state, scores: payload.scores }).catch((error) => {
-          console.warn("Party sync failed", error);
-        });
-      }, 180);
+      if (!payload.state || typeof payload.state !== "object" || Array.isArray(payload.state)) return;
+      partyPushPending = {
+        partyId: party.id,
+        gameId: party.gameId,
+        game: payload.state,
+        scores: payload.scores
+      };
+      schedulePartyPush();
     });
     document.addEventListener("fullscreenchange", () => {
       app.classList.toggle("game-fullscreen", Boolean(document.fullscreenElement));
     });
     if (gamesSearch) gamesSearch.addEventListener("input", renderGamesGrid);
     if (gamesPartyFilter) gamesPartyFilter.addEventListener("change", renderGamesGrid);
+    const gamesClearRecent = $("#gamesClearRecent");
+    if (gamesClearRecent) {
+      gamesClearRecent.addEventListener("click", () => {
+        ui.recentGames = [];
+        persistUI();
+        renderGamesGrid();
+      });
+    }
   const gamesClearSearch = $("#gamesClearSearch");
   if (gamesClearSearch) {
     gamesClearSearch.addEventListener("click", () => {
       if (!gamesSearch) return;
       gamesSearch.value = "";
+      if (gamesPartyFilter) gamesPartyFilter.value = "all";
       renderGamesGrid();
       gamesSearch.focus();
     });
@@ -5780,23 +5879,60 @@
     if (isGames) renderGamesGrid();
   }
 
-  function renderGamesGrid() {
-    if (!gamesGrid || !gamesEmpty) return;
-    const filter = (gamesSearch.value || "").trim().toLowerCase();
-    const partyFilter = gamesPartyFilter ? gamesPartyFilter.value : "all";
-    const list = GAMES.filter((game) => {
-      const matchesSearch = !filter || game.name.toLowerCase().includes(filter) || game.id.includes(filter) || (game.description || "").toLowerCase().includes(filter);
-      const matchesParty = partyFilter === "all" || (partyFilter === "party" ? game.partyMode : !game.partyMode);
-      return matchesSearch && matchesParty;
-    });
-    gamesGrid.innerHTML = "";
-    if (!list.length) {
-      gamesEmpty.hidden = false;
-      return;
+  function isGameFavorite(id) {
+    return ui.gameFavorites.includes(id);
+  }
+
+  function updateGameFavoriteButton(game) {
+    if (!gameFavoriteBtn || !game) return;
+    const favorite = isGameFavorite(game.id);
+    const icon = gameFavoriteBtn.querySelector(".mi");
+    gameFavoriteBtn.setAttribute("aria-pressed", favorite ? "true" : "false");
+    gameFavoriteBtn.setAttribute("aria-label", favorite ? "Remove " + game.name + " from favorites" : "Add " + game.name + " to favorites");
+    gameFavoriteBtn.setAttribute("data-tooltip", favorite ? "Remove from favorites" : "Add to favorites");
+    if (icon) icon.textContent = favorite ? "favorite" : "favorite_border";
+  }
+
+  function toggleActiveGameFavorite() {
+    const game = activePartyGameId ? gameById(activePartyGameId) : null;
+    if (!game) return;
+    toggleGameFavorite(game);
+  }
+
+  function toggleGameFavorite(game, sourceButton = null) {
+    if (isGameFavorite(game.id)) {
+      ui.gameFavorites = ui.gameFavorites.filter((id) => id !== game.id);
+      toast("Removed from favorites");
+    } else {
+      ui.gameFavorites = [...ui.gameFavorites, game.id];
+      toast("Added to favorites");
     }
-    gamesEmpty.hidden = true;
-    list.forEach((game) => {
+    persistUI();
+    updateGameFavoriteButton(game);
+    renderGamesGrid();
+    if (sourceButton) {
+      const container = sourceButton.closest(".games-recent-grid") ? gamesRecentGrid : gamesGrid;
+      const buttons = container ? Array.from(container.querySelectorAll(".game-favorite-mark")) : [];
+      const sameGame = buttons.find((button) => button.dataset.gameId === game.id);
+      if (sameGame) sameGame.focus();
+      else if (gamesSearch) gamesSearch.focus();
+    }
+  }
+
+  function recordGamePlayed(game) {
+    ui.recentGames = [game.id, ...ui.recentGames.filter((id) => id !== game.id)].slice(0, 8);
+    persistUI();
+    renderGamesGrid();
+  }
+
+  function renderGameCards(container, games) {
+    if (!container) return;
+    container.innerHTML = "";
+    games.forEach((game) => {
       const letter = game.name.slice(0, 1).toUpperCase();
+      const favorite = isGameFavorite(game.id);
+      const tile = document.createElement("div");
+      tile.className = "game-card-wrap";
       const card = document.createElement("button");
       card.type = "button";
       card.className = "game-card";
@@ -5811,6 +5947,21 @@
           : "") +
         '<span class="game-name">' + escapeHTML(game.name) + "</span>" +
         "</div>";
+      const favoriteButton = document.createElement("button");
+      favoriteButton.type = "button";
+      favoriteButton.className = "game-favorite-mark";
+      favoriteButton.dataset.gameId = game.id;
+      favoriteButton.setAttribute("aria-pressed", favorite ? "true" : "false");
+      favoriteButton.setAttribute("aria-label", favorite
+        ? "Remove " + game.name + " from favorites"
+        : "Add " + game.name + " to favorites");
+      favoriteButton.setAttribute("data-tooltip", favorite ? "Remove from favorites" : "Add to favorites");
+      favoriteButton.innerHTML = '<span class="mi" aria-hidden="true">' +
+        (favorite ? "favorite" : "favorite_border") + "</span>";
+      favoriteButton.addEventListener("click", (event) => {
+        event.stopPropagation();
+        toggleGameFavorite(game, favoriteButton);
+      });
       const img = card.querySelector("img");
       const letterEl = card.querySelector(".game-letter");
       const iconFallbacks = [
@@ -5856,8 +6007,40 @@
         card.style.setProperty("--game-tilt-x", "0deg");
         card.style.setProperty("--game-tilt-y", "0deg");
       });
-      gamesGrid.appendChild(card);
+      tile.append(card, favoriteButton);
+      container.appendChild(tile);
     });
+  }
+
+  function renderGamesGrid() {
+    if (!gamesGrid || !gamesEmpty) return;
+    const filter = (gamesSearch.value || "").trim().toLowerCase();
+    const partyFilter = gamesPartyFilter ? gamesPartyFilter.value : "all";
+    const favorites = new Set(ui.gameFavorites);
+    const list = GAMES.filter((game) => {
+      const matchesSearch = !filter || game.name.toLowerCase().includes(filter) || game.id.includes(filter) || (game.description || "").toLowerCase().includes(filter);
+      const matchesParty = partyFilter === "all" ||
+        (partyFilter === "party" && game.partyMode) ||
+        (partyFilter === "solo" && !game.partyMode) ||
+        (partyFilter === "favorites" && favorites.has(game.id));
+      return matchesSearch && matchesParty;
+    });
+    const recent = ui.recentGames.map(gameById).filter(Boolean);
+    const showRecent = !filter && partyFilter === "all" && recent.length > 0;
+    if (gamesRecentSection) gamesRecentSection.hidden = !showRecent;
+    if (showRecent) renderGameCards(gamesRecentGrid, recent);
+    else if (gamesRecentGrid) gamesRecentGrid.innerHTML = "";
+
+    renderGameCards(gamesGrid, list);
+    gamesEmpty.hidden = list.length > 0;
+    if (!list.length) {
+      const noFavorites = partyFilter === "favorites" && !filter;
+      gamesEmpty.querySelector("p").textContent = noFavorites
+        ? "No favorite games yet. Select a heart on any game to save it here."
+        : "No games match your search.";
+      const clearButton = gamesEmpty.querySelector(".games-clear-search");
+      if (clearButton) clearButton.textContent = noFavorites ? "Show all games" : "Clear filters";
+    }
   }
 
   function showPartyGameInfo(game) {
@@ -5935,7 +6118,7 @@
     gamePartyBtn.setAttribute("aria-disabled", "false");
     gamePartyBtn.title = "Play together";
     gamePartyBtnText.textContent = "Play together";
-    gamePartyBtn.hidden = false;
+    gamePartyBtn.hidden = true;
     gamePartyLive.hidden = true;
     if (gamePartyEndBtn) gamePartyEndBtn.hidden = true;
 
@@ -5943,7 +6126,7 @@
       gamePartyLive.hidden = false;
       const inLobby = party.status !== "playing";
       gamePartyLiveText.textContent = inLobby ? "Lobby · " + party.members.length + "/" + (party.maxPlayers === 0 ? "∞" : party.maxPlayers) : "Party live";
-      if (!member && (party.maxPlayers === 0 || party.members.length < party.maxPlayers)) {
+      if (!member && inLobby && (party.maxPlayers === 0 || party.members.length < party.maxPlayers)) {
         gamePartyBtn.hidden = false;
         gamePartyBtnText.textContent = "Join party";
       }
@@ -5991,7 +6174,7 @@
     }).join("") || '<span class="party-person empty">No players yet</span>';
 
     const actions = [];
-    if (!member && (party.maxPlayers === 0 || party.members.length < party.maxPlayers)) {
+    if (!member && inLobby && (party.maxPlayers === 0 || party.members.length < party.maxPlayers)) {
       actions.push('<button class="party-action primary" type="button" data-party="join">Join party</button>');
     }
     if (member && inLobby) {
@@ -6053,8 +6236,45 @@
     }
   }
 
+  function clearPartyPushQueue() {
+    clearTimeout(partyPushTimer);
+    partyPushTimer = null;
+    partyPushPending = null;
+    partySyncErrorShown = false;
+  }
+
+  function schedulePartyPush() {
+    if (partyPushTimer || partyPushInFlight || !partyPushPending) return;
+    partyPushTimer = setTimeout(async () => {
+      partyPushTimer = null;
+      const update = partyPushPending;
+      partyPushPending = null;
+      const party = currentParty();
+      if (!update || !collab || !collab.session || !party ||
+          party.id !== update.partyId || party.gameId !== update.gameId ||
+          party.status !== "playing" || !partySelf(party)) {
+        return;
+      }
+
+      partyPushInFlight = true;
+      try {
+        await collab.pushPartyGame(update);
+        partySyncErrorShown = false;
+      } catch (error) {
+        console.error("Party sync failed", error);
+        if (!partySyncErrorShown) {
+          toast("Party sync failed. Check your connection.", "error");
+          partySyncErrorShown = true;
+        }
+      } finally {
+        partyPushInFlight = false;
+        if (partyPushPending) schedulePartyPush();
+      }
+    }, 180);
+  }
+
   function syncPartyContext(force = false) {
-    if (!gamePlayer || gamePlayer.hidden) return;
+    if (!gamePlayer || gamePlayer.hidden || !gameFrameReady) return;
     const party = currentParty();
     const game = activePartyGameId ? gameById(activePartyGameId) : null;
     if (!party || !game || party.gameId !== game.id) {
@@ -6109,9 +6329,13 @@
     if (previousGame && previousGame !== game.id) {
       postToGame("paperdocs:party-end", null);
     }
+    if (previousGame !== game.id) clearPartyPushQueue();
+    gameFrameReady = false;
     activePartyGameId = game.id;
     lastGamePartySent = "";
     gamePlayerTitle.textContent = game.name;
+    updateGameFavoriteButton(game);
+    recordGamePlayed(game);
     gameFrame.src = game.entry || (game.folder + "/Code/index.html");
     gamePlayer.hidden = false;
     app.classList.add("game-playing");
@@ -6128,8 +6352,10 @@
 
   function closeGamePlayer() {
     if (!gamePlayer || !gameFrame) return;
+    clearPartyPushQueue();
     postToGame("paperdocs:party-end", null);
     gamePlayer.hidden = true;
+    gameFrameReady = false;
     app.classList.remove("game-playing");
     gameFrame.src = "about:blank";
     activePartyGameId = null;

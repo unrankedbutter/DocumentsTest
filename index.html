@@ -30,7 +30,7 @@
           <button class="icon-btn title-icon title-extra" id="moveBtn" type="button" aria-label="Move document" data-tooltip="Move">
             <span class="mi" aria-hidden="true">drive_file_move</span>
           </button>
-          <span class="save-state" id="saveState" data-tooltip="Documents are stored in this browser">
+          <span class="save-state" id="saveState" role="status" aria-live="polite" aria-label="Document save status" data-tooltip="Documents are stored in this browser">
             <span class="mi" id="saveStateIcon" aria-hidden="true">cloud_done</span>
             <span id="saveStateText">Saved</span>
           </span>
@@ -122,7 +122,7 @@
           <button class="icon-btn size-step-btn" id="fontSizeDecBtn" type="button" data-action="font-size-dec" aria-label="Decrease font size" data-tooltip="Decrease font size (Ctrl+Shift+,)">
             <span class="mi" aria-hidden="true">remove</span>
           </button>
-          <input class="size-input" id="sizeInput" type="text" value="11" inputmode="numeric" aria-label="Font size" data-popover="sizeMenu" aria-haspopup="menu" aria-expanded="false" data-tooltip="Font size">
+          <input class="size-input" id="sizeInput" type="number" min="1" max="96" step="1" value="11" inputmode="numeric" aria-label="Font size (1-96)" data-popover="sizeMenu" aria-haspopup="menu" aria-expanded="false" data-tooltip="Font size (1-96)">
           <button class="icon-btn size-step-btn" id="fontSizeIncBtn" type="button" data-action="font-size-inc" aria-label="Increase font size" data-tooltip="Increase font size (Ctrl+Shift+.)">
             <span class="mi" aria-hidden="true">add</span>
           </button>
@@ -297,6 +297,7 @@
                             <option value="all">All games</option>
                             <option value="party">Party games</option>
                             <option value="solo">Solo games</option>
+                            <option value="favorites">Favorites</option>
                           </select>
                         </label>
                       </div>
@@ -306,6 +307,13 @@
                       <p>No games match your search.</p>
                       <button class="games-clear-search" id="gamesClearSearch" type="button">Clear search</button>
                     </div>
+                    <section class="games-recent" id="gamesRecentSection" hidden aria-labelledby="gamesRecentTitle">
+                      <div class="games-section-heading">
+                        <h3 id="gamesRecentTitle">Recently played</h3>
+                        <button class="games-clear-recent" id="gamesClearRecent" type="button">Clear</button>
+                      </div>
+                      <div id="gamesRecentGrid" class="games-grid games-recent-grid"></div>
+                    </section>
                     <div id="gamesGrid" class="games-grid"></div>
                 </div>
               </article>
@@ -379,7 +387,7 @@
 
     <!-- File -->
     <div class="popover menu-popover" id="fileMenu" data-popover-panel role="menu">
-      <button class="menu-item" type="button" data-action="new-doc" role="menuitem"><span class="mi menu-icon">add</span><span class="menu-label">New</span><span class="menu-shortcut">Ctrl+Alt+N</span></button>
+      <button class="menu-item" type="button" data-action="new-doc" role="menuitem"><span class="mi menu-icon">add</span><span class="menu-label">New</span><span class="menu-shortcut">Ctrl+Shift+N</span></button>
       <button class="menu-item" type="button" data-action="open-doc" role="menuitem"><span class="mi menu-icon">folder_open</span><span class="menu-label">Open</span><span class="menu-shortcut">Ctrl+O</span></button>
       <button class="menu-item" type="button" data-action="make-copy" role="menuitem"><span class="mi menu-icon">content_copy</span><span class="menu-label">Make a copy</span></button>
       <div class="menu-separator"></div>
@@ -649,6 +657,9 @@
     <div class="game-player-header">
       <button class="icon-btn" id="gameCloseBtn" type="button" aria-label="Close game" data-tooltip="Close game"><span class="mi">close</span></button>
       <span class="game-player-title" id="gamePlayerTitle">Game</span>
+      <button class="game-favorite-btn" id="gameFavoriteBtn" type="button" aria-label="Add to favorites" aria-pressed="false" data-tooltip="Add to favorites">
+        <span class="mi" aria-hidden="true">favorite_border</span>
+      </button>
       <div class="game-player-actions">
         <button class="game-party-btn" id="gamePartyBtn" type="button" hidden>
           <span class="mi" aria-hidden="true">group_add</span>
