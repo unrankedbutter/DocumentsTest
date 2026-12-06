@@ -188,13 +188,35 @@
     const progressTrack = document.querySelector("#progressTrack");
     const progressFill = document.querySelector("#progressFill");
     const progressMessage = document.querySelector("#progressMessage");
-    const docsOrigin = "https://starry-dahlia-5sxa.here.now";
     let isAuthenticated = false;
     let isGenerating = false;
+    let bridgeParentOrigin = "";
+    let activeBridgeRequestId = "";
+
+    function isTrustedDocsOrigin(origin) {
+      try {
+        const url = new URL(origin);
+        return url.protocol === "https:" && url.hostname.endsWith(".here.now");
+      } catch {
+        return false;
+      }
+    }
+
+    function sendBridgeMessage(message) {
+      if (window.parent === window || !bridgeParentOrigin) return;
+      window.parent.postMessage(message, bridgeParentOrigin);
+    }
 
     function showFailure(message) {
       status.textContent = message;
       status.classList.add("error");
+      if (activeBridgeRequestId) {
+        sendBridgeMessage({
+          type: "paperdocs-linkgen-error",
+          requestId: activeBridgeRequestId,
+          message
+        });
+      }
     }
 
     function updateControls() {
@@ -219,10 +241,15 @@
     window.addEventListener("message", (event) => {
       if (window.parent === window ||
           event.source !== window.parent ||
-          event.origin !== docsOrigin ||
-          !event.data ||
-          event.data.type !== "paperdocs-linkgen-auth") return;
-      setAuthenticated(event.data.authenticated === true);
+          !isTrustedDocsOrigin(event.origin) ||
+          !event.data) return;
+      bridgeParentOrigin = event.origin;
+      if (event.data.type === "paperdocs-linkgen-auth") {
+        setAuthenticated(event.data.authenticated === true);
+      } else if (event.data.type === "paperdocs-linkgen-generate") {
+        setAuthenticated(event.data.authenticated === true);
+        void startGeneration(event.data.count, String(event.data.requestId || ""));
+      }
     });
 
     function setProgress(value, message, indeterminate = false) {
@@ -236,6 +263,15 @@
         const progress = Math.max(0, Math.min(100, Math.round(value)));
         progressFill.style.width = progress + "%";
         progressTrack.setAttribute("aria-valuenow", String(progress));
+      }
+      if (activeBridgeRequestId) {
+        sendBridgeMessage({
+          type: "paperdocs-linkgen-progress",
+          requestId: activeBridgeRequestId,
+          progress: indeterminate ? null : Number(progressTrack.getAttribute("aria-valuenow")),
+          message,
+          indeterminate
+        });
       }
     }
 
@@ -267,6 +303,15 @@
       const expiry = document.createElement("small");
       expiry.textContent = "Expires automatically 24 hours after publishing.";
       item.appendChild(expiry);
+      if (activeBridgeRequestId) {
+        sendBridgeMessage({
+          type: "paperdocs-linkgen-result",
+          requestId: activeBridgeRequestId,
+          siteUrl,
+          claimUrl,
+          index
+        });
+      }
       if (claimUrl) {
         const claim = new URL(claimUrl);
         if (claim.protocol === "https:" && claim.hostname === "here.now") {
@@ -366,15 +411,28 @@
       return { siteUrl: finalized.siteUrl, claimUrl: publish.claimUrl || "" };
     }
 
-    generateButton.addEventListener("click", async () => {
+    async function startGeneration(countValue, requestId = "") {
+      if (isGenerating) {
+        if (requestId) {
+          sendBridgeMessage({
+            type: "paperdocs-linkgen-error",
+            requestId,
+            message: "Another link generation is already running."
+          });
+        }
+        return;
+      }
+      activeBridgeRequestId = requestId;
       if (!isAuthenticated) {
         showFailure("Sign in to your Docs account to generate links.");
+        activeBridgeRequestId = "";
         return;
       }
 
-      const count = Number(countSelect.value);
+      const count = Number(countValue);
       if (!Number.isInteger(count) || count < 1 || count > 3) {
         showFailure("Choose between one and three copies.");
+        activeBridgeRequestId = "";
         return;
       }
 
@@ -406,13 +464,24 @@
           ? "Generated 1 temporary copy. It expires automatically after 24 hours."
           : "Generated " + completed + " temporary copies. They expire automatically after 24 hours.";
         progressMessage.textContent = "All links are ready and expire after 24 hours.";
+        if (activeBridgeRequestId) {
+          sendBridgeMessage({
+            type: "paperdocs-linkgen-complete",
+            requestId: activeBridgeRequestId,
+            completed,
+            count
+          });
+        }
       } catch (error) {
         showFailure((completed ? "Generated " + completed + " of " + count + ". " : "") + error.message);
       } finally {
         isGenerating = false;
         updateControls();
+        activeBridgeRequestId = "";
       }
-    });
+    }
+
+    generateButton.addEventListener("click", () => startGeneration(countSelect.value));
 
     setAuthenticated(false);
   </script>

@@ -5831,10 +5831,18 @@
   }
 
   let linkgenGenerating = false;
-  const LINKGEN_SERVICE_HOST = "starry-dahlia-5sxa.here.now";
+  let linkgenBridgeReady = false;
+  let linkgenRequestId = "";
+  let linkgenRequestedCount = 0;
+  let linkgenCompletedCount = 0;
 
-  function isLinkgenServiceAvailable() {
-    return window.location.hostname.toLowerCase() === LINKGEN_SERVICE_HOST;
+  function getLinkgenBridgeUrl() {
+    try {
+      const url = new URL(String(window.PAPERDOCS_CONFIG && window.PAPERDOCS_CONFIG.linkgenBridgeUrl || ""));
+      return url.protocol === "https:" && url.hostname.endsWith(".here.now") ? url : null;
+    } catch {
+      return null;
+    }
   }
 
   function updateLinkgenControls() {
@@ -5844,22 +5852,83 @@
     const countSelect = view.querySelector("#linkgenCopyCount");
     const status = view.querySelector("#linkgenStatus");
     const authenticated = Boolean(window.PaperDocsAuth && window.PaperDocsAuth.user);
-    if (generateButton) generateButton.disabled = linkgenGenerating || !authenticated;
+    if (generateButton) generateButton.disabled = linkgenGenerating || !authenticated || !linkgenBridgeReady;
     if (countSelect) countSelect.disabled = linkgenGenerating;
     if (!status || linkgenGenerating) return;
     if (!authenticated) {
       status.classList.remove("error");
       status.textContent = "Sign in to your Docs account to generate links.";
-    } else if (status.textContent === "Sign in to your Docs account to generate links.") {
+    } else if (!linkgenBridgeReady) {
+      status.classList.remove("error");
+      status.textContent = getLinkgenBridgeUrl()
+        ? "Connecting to the link generator..."
+        : "The link generator service is not configured for this site.";
+    } else if (status.textContent === "Sign in to your Docs account to generate links." ||
+               status.textContent === "Connecting to the link generator...") {
       status.textContent = "";
     }
   }
 
-  function openLinkgenTab() {
-    if (!isLinkgenServiceAvailable()) {
-      toast("The Link Generator is available on the main Docs site: https://" + LINKGEN_SERVICE_HOST + "/", "error");
+  function sendLinkgenAuth() {
+    const frame = $("#linkgenBridgeFrame");
+    const bridgeUrl = getLinkgenBridgeUrl();
+    if (!frame || !frame.contentWindow || !bridgeUrl) return;
+    frame.contentWindow.postMessage({
+      type: "paperdocs-linkgen-auth",
+      authenticated: Boolean(window.PaperDocsAuth && window.PaperDocsAuth.user)
+    }, bridgeUrl.origin);
+  }
+
+  function handleLinkgenBridgeMessage(event) {
+    const frame = $("#linkgenBridgeFrame");
+    const bridgeUrl = getLinkgenBridgeUrl();
+    if (!frame || !bridgeUrl || event.source !== frame.contentWindow || event.origin !== bridgeUrl.origin) return;
+    const data = event.data;
+    if (!data || data.requestId !== linkgenRequestId) return;
+    const view = $("#linkgenView");
+    const status = view && view.querySelector("#linkgenStatus");
+    if (!view || !status) return;
+
+    if (data.type === "paperdocs-linkgen-progress") {
+      setLinkgenProgress(data.progress, data.message, data.indeterminate === true);
       return;
     }
+    if (data.type === "paperdocs-linkgen-result") {
+      try {
+        const siteUrl = new URL(data.siteUrl);
+        if (siteUrl.protocol !== "https:" || !siteUrl.hostname.endsWith(".here.now")) {
+          throw new Error("The generator returned an unexpected site URL.");
+        }
+        appendLinkgenSiteLink(siteUrl.href, data.claimUrl || "", data.index);
+        linkgenCompletedCount += 1;
+        status.textContent = "Copy " + linkgenCompletedCount + " of " + linkgenRequestedCount + " is ready.";
+      } catch (error) {
+        status.textContent = error.message;
+        status.classList.add("error");
+      }
+      return;
+    }
+    if (data.type === "paperdocs-linkgen-complete") {
+      const completed = Number(data.completed) || linkgenCompletedCount;
+      status.textContent = completed === 1
+        ? "Generated 1 temporary copy. It expires automatically after 24 hours."
+        : "Generated " + completed + " temporary copies. They expire automatically after 24 hours.";
+      setLinkgenProgress(100, "All links are ready and expire after 24 hours.");
+      linkgenGenerating = false;
+      linkgenRequestId = "";
+      updateLinkgenControls();
+      return;
+    }
+    if (data.type === "paperdocs-linkgen-error") {
+      status.textContent = String(data.message || "Link generation failed.");
+      status.classList.add("error");
+      linkgenGenerating = false;
+      linkgenRequestId = "";
+      updateLinkgenControls();
+    }
+  }
+
+  function openLinkgenTab() {
     if (!window.PaperDocsAuth || !window.PaperDocsAuth.user) {
       if (window.PaperDocsAuth) window.PaperDocsAuth.open();
       toast("Sign in to a Docs account to use the link generator.", "error");
@@ -5886,22 +5955,6 @@
       fill.style.width = progress + "%";
       track.setAttribute("aria-valuenow", String(progress));
     }
-  }
-
-  async function fetchLinkgenJson(path, options, action) {
-    const response = await fetch(path, { ...options, cache: "no-store" });
-    let payload;
-    try {
-      payload = await response.json();
-    } catch {
-      throw new Error(action + " returned an unreadable response (HTTP " + response.status + ").");
-    }
-    if (!response.ok) {
-      const reason = payload.message || payload.error || "Request failed";
-      const code = payload.code ? " (" + payload.code + ")" : "";
-      throw new Error(action + " failed (HTTP " + response.status + code + "): " + reason);
-    }
-    return payload;
   }
 
   function appendLinkgenSiteLink(siteUrl, claimUrl, index) {
@@ -5937,116 +5990,25 @@
     results.appendChild(item);
   }
 
-  function encodeLinkgenSitePath(path) {
-    return path.split("/").map(encodeURIComponent).join("/");
-  }
-
-  async function loadLinkgenSourceFiles() {
-    const listing = await fetchLinkgenJson("/api/linkgen/source-files", { method: "GET" }, "Loading the live site files");
-    if (!Array.isArray(listing.files) || listing.files.length === 0) {
-      throw new Error("The live site did not return any files to copy.");
-    }
-
-    const files = [];
-    for (let index = 0; index < listing.files.length; index += 1) {
-      const metadata = listing.files[index];
-      if (!metadata || typeof metadata.path !== "string" || !Number.isFinite(Number(metadata.size))) {
-        throw new Error("The live site returned invalid file metadata.");
-      }
-      const response = await fetch("/api/linkgen/source-file/" + encodeLinkgenSitePath(metadata.path), {
-        method: "GET",
-        cache: "no-store"
-      });
-      if (!response.ok) {
-        throw new Error("Could not read " + metadata.path + " (HTTP " + response.status + ").");
-      }
-      const bytes = await response.arrayBuffer();
-      if (bytes.byteLength !== Number(metadata.size)) {
-        throw new Error("The downloaded file size did not match for " + metadata.path + ".");
-      }
-      files.push({ metadata, bytes });
-      setLinkgenProgress(5 + ((index + 1) / listing.files.length) * 20,
-        "Loading site files " + (index + 1) + " of " + listing.files.length + "...");
-    }
-    return files;
-  }
-
-  async function createTemporaryLinkgenCopy(files, copyIndex, copyCount) {
-    setLinkgenProgress(28 + ((copyIndex - 1) / copyCount) * 65,
-      "Preparing temporary copy " + copyIndex + " of " + copyCount + "...", true);
-    const manifest = files.map(({ metadata }) => ({
-      path: metadata.path,
-      size: Number(metadata.size),
-      contentType: metadata.contentType || "application/octet-stream",
-      hash: metadata.hash
-    }));
-    const publish = await fetchLinkgenJson("/api/linkgen/temporary/create", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        files: manifest,
-        displayName: "Docs copy (expires after 24 hours)",
-        displayDescription: "Temporary public copy of Docs. Expires automatically after 24 hours."
-      })
-    }, "Creating the temporary site");
-
-    if (!publish.slug || !publish.upload || !publish.upload.versionId || !publish.upload.finalizeUrl ||
-        !Array.isArray(publish.upload.uploads)) {
-      throw new Error("Here.now did not return the required upload details.");
-    }
-
-    const filesByPath = new Map(files.map((file) => [file.metadata.path, file]));
-    const uploadCount = publish.upload.uploads.length;
-    for (let index = 0; index < uploadCount; index += 1) {
-      const target = publish.upload.uploads[index];
-      const file = filesByPath.get(target.path);
-      if (!file) throw new Error("Here.now requested an unexpected file: " + target.path);
-      const progress = 28 + (((copyIndex - 1) + ((index + 1) / uploadCount)) / copyCount) * 62;
-      setLinkgenProgress(progress,
-        "Uploading file " + (index + 1) + " of " + uploadCount + " for copy " + copyIndex + " of " + copyCount + "...");
-      const response = await fetch(target.url, {
-        method: target.method,
-        headers: target.headers,
-        body: file.bytes
-      });
-      if (!response.ok) {
-        throw new Error("Uploading " + target.path + " failed (HTTP " + response.status + ").");
-      }
-    }
-
-    setLinkgenProgress(92 + (copyIndex / copyCount) * 7,
-      "Publishing temporary copy " + copyIndex + " of " + copyCount + "...", true);
-    const finalized = await fetchLinkgenJson(
-      "/api/linkgen/temporary/finalize/" + encodeURIComponent(publish.slug) + "/finalize",
-      {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ versionId: publish.upload.versionId })
-      },
-      "Finalizing the temporary site"
-    );
-    if (!finalized.siteUrl) throw new Error("Here.now did not return the temporary site's URL.");
-    return { siteUrl: finalized.siteUrl, claimUrl: publish.claimUrl || "" };
-  }
-
-  async function generateLinkgenCopies() {
+  function generateLinkgenCopies() {
     const view = $("#linkgenView");
     const countSelect = view && view.querySelector("#linkgenCopyCount");
     const status = view && view.querySelector("#linkgenStatus");
     const results = view && view.querySelector("#linkgenResults");
-    if (!countSelect || !status || !results) return;
-    if (!isLinkgenServiceAvailable()) {
-      status.textContent = "The Link Generator is only available on the main Docs site: https://" + LINKGEN_SERVICE_HOST + "/";
-      status.classList.add("error");
-      return;
-    }
+    const frame = view && view.querySelector("#linkgenBridgeFrame");
+    const bridgeUrl = getLinkgenBridgeUrl();
+    if (!countSelect || !status || !results || !frame || !bridgeUrl) return;
     if (!window.PaperDocsAuth || !window.PaperDocsAuth.user) {
       status.textContent = "Sign in to your Docs account to generate links.";
       status.classList.add("error");
       updateLinkgenControls();
       return;
     }
-
+    if (!linkgenBridgeReady || !frame.contentWindow) {
+      status.textContent = "The link generator service is still connecting. Try again in a moment.";
+      status.classList.add("error");
+      return;
+    }
     const count = Number(countSelect.value);
     if (!Number.isInteger(count) || count < 1 || count > 3) {
       status.textContent = "Choose between one and three copies.";
@@ -6055,48 +6017,45 @@
     }
 
     linkgenGenerating = true;
+    linkgenRequestId = "linkgen-" + Date.now() + "-" + Math.random().toString(36).slice(2);
+    linkgenRequestedCount = count;
+    linkgenCompletedCount = 0;
     updateLinkgenControls();
     results.replaceChildren();
     status.classList.remove("error");
     setLinkgenProgress(2, "Starting link generation...", true);
-    let completed = 0;
-    try {
-      const sourceFiles = await loadLinkgenSourceFiles();
-      for (let index = 1; index <= count; index += 1) {
-        status.textContent = "Generating copy " + index + " of " + count + "...";
-        const result = await createTemporaryLinkgenCopy(sourceFiles, index, count);
-        if (typeof result.siteUrl !== "string") {
-          throw new Error("The generator response did not include a site URL.");
-        }
-        const siteUrl = new URL(result.siteUrl);
-        if (siteUrl.protocol !== "https:" || !siteUrl.hostname.endsWith(".here.now")) {
-          throw new Error("The generator returned an unexpected site URL.");
-        }
-        appendLinkgenSiteLink(siteUrl.href, result.claimUrl, index);
-        completed += 1;
-        setLinkgenProgress(20 + (completed / count) * 80,
-          "Copy " + completed + " of " + count + " is ready.");
-      }
-      status.textContent = completed === 1
-        ? "Generated 1 temporary copy. It expires automatically after 24 hours."
-        : "Generated " + completed + " temporary copies. They expire automatically after 24 hours.";
-      const progressMessage = view.querySelector("#linkgenProgressMessage");
-      if (progressMessage) progressMessage.textContent = "All links are ready and expire after 24 hours.";
-    } catch (error) {
-      status.textContent = (completed ? "Generated " + completed + " of " + count + ". " : "") + error.message;
-      status.classList.add("error");
-    } finally {
-      linkgenGenerating = false;
-      updateLinkgenControls();
-    }
+    frame.contentWindow.postMessage({
+      type: "paperdocs-linkgen-generate",
+      requestId: linkgenRequestId,
+      count,
+      authenticated: true
+    }, bridgeUrl.origin);
   }
 
   function renderLinkgenPage(container) {
     if (!container) return;
     if (container.dataset.linkgenBound !== "true") {
       const generateButton = container.querySelector("#linkgenGenerateButton");
+      const frame = container.querySelector("#linkgenBridgeFrame");
+      const bridgeUrl = getLinkgenBridgeUrl();
       if (generateButton) generateButton.addEventListener("click", generateLinkgenCopies);
+      if (!bridgeUrl) {
+        const status = container.querySelector("#linkgenStatus");
+        if (status) {
+          status.classList.add("error");
+          status.textContent = "The link generator service is not configured for this site.";
+        }
+      } else if (frame && !frame.src) {
+        frame.addEventListener("load", () => {
+          linkgenBridgeReady = true;
+          sendLinkgenAuth();
+          updateLinkgenControls();
+        });
+        frame.src = bridgeUrl.href;
+      }
       container.dataset.linkgenBound = "true";
+    } else {
+      sendLinkgenAuth();
     }
     updateLinkgenControls();
   }
@@ -6931,7 +6890,11 @@
       return true;
     }
   };
-  window.addEventListener("paperdocs:auth", updateLinkgenControls);
+  window.addEventListener("message", handleLinkgenBridgeMessage);
+  window.addEventListener("paperdocs:auth", () => {
+    sendLinkgenAuth();
+    updateLinkgenControls();
+  });
   window.PaperDocsOpenPage = (type) => type === "games"
     ? openGamesTab()
     : type === "linkgen" ? openLinkgenTab() : openUtilityTab(type);

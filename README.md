@@ -40,7 +40,7 @@ Then visit <http://localhost:8080>.
 
 Run `.\linkgen.ps1` from the project folder in PowerShell to publish the current site or update its existing Here.now URL. The script publishes the app, game files, and assets; it does not publish `.git`, `README.md`, or `supabase.sql`. It reads the API key from `%USERPROFILE%\.herenow\credentials`, keeps deployment state under `%USERPROFILE%\.herenow\sites`, and never puts the API key in the website.
 
-Use `.\linkgen.ps1 -DryRun` to inspect the files and sizes without publishing. `#linkgen` opens a native **24-Hour Links** page inside the Docs document tabs; a signed-in Docs account is required. All generated copies are temporary, public, and expire automatically 24 hours after publishing. Up to three copies can be generated per IP per hour. Generation may take a while, and the completed site URLs are clickable. The generator uses server-side Here.now proxy routes, so the API key is never sent to the browser.
+Use `.\linkgen.ps1 -DryRun` to inspect the files and sizes without publishing. `#linkgen` opens a native **24-Hour Links** page inside the Docs document tabs; a signed-in Docs account is required. It works from the main site and generated Docs copies through a hidden shared publishing service. All generated copies are temporary, public, and expire automatically 24 hours after publishing. Up to three copies can be generated per IP per hour. Generation may take a while, and the completed site URLs are clickable. The Here.now API key stays on the server and is never sent to the browser.
 
 ## Publish with GitHub Pages
 
