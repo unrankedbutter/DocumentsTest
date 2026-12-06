@@ -380,8 +380,18 @@ begin
   if v_state #>> '{party,id}' is distinct from p_party_id
      or v_state #>> '{party,status}' is distinct from 'lobby'
      or v_state #>> '{party,hostId}' is distinct from v_room_owner
-     or v_state #>> '{party,hostAccountId}' is distinct from auth.uid()::text then
-    raise exception 'Only the signed-in party host can invite to an active lobby.';
+     or (
+       v_state #>> '{party,hostAccountId}' is distinct from auth.uid()::text
+       and (
+         v_state #>> '{party,settings,allowMemberInvites}' is distinct from 'true'
+         or not exists (
+           select 1
+           from jsonb_array_elements(coalesce(v_state #> '{party,members}', '[]'::jsonb)) as party_member
+           where party_member ->> 'accountId' = auth.uid()::text
+         )
+       )
+     ) then
+    raise exception 'Only the host or a party member allowed to invite can invite to this lobby.';
   end if;
 
   perform public.take_party_action_cooldown();

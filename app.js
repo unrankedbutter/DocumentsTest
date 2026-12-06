@@ -905,6 +905,11 @@
   function loadDoc(id) {
     const next = db.docs[id];
     if (!next) return;
+    if (partyPageLockedForCurrentUser() &&
+        (!collab.session || next.roomCode !== collab.session.code)) {
+      toast("The party owner has locked navigation to their shared page.");
+      return;
+    }
     suppressSave = true;
     activeDoc = next;
     db.activeId = id;
@@ -1047,6 +1052,16 @@
     const target = (sharedDocId && db.docs[sharedDocId]) || findDocByRoom(room.code);
     if (!target) return;
 
+    const followHostPage = Boolean(
+      room.party &&
+      room.party.settings &&
+      room.party.settings.pageLock &&
+      room.party.hostId !== (collab && collab.clientId)
+    );
+    if (followHostPage && (!activeDoc || target.id !== activeDoc.id)) {
+      db.activeId = target.id;
+      loadDoc(target.id);
+    }
     const isActive = Boolean(activeDoc && target.id === activeDoc.id);
     const focused = isActive && (document.activeElement === doc || document.activeElement === titleInput);
     if (focused && Date.now() - lastLocalEditAt < 1600) {
@@ -1060,9 +1075,10 @@
 
     const previousTabId = target.activeTabId;
     applyRoomDocToLocal(room, target);
-    if (previousTabId && (target.tabs || []).some((tab) => tab.id === previousTabId)) {
+    if (!followHostPage && previousTabId && (target.tabs || []).some((tab) => tab.id === previousTabId)) {
       target.activeTabId = previousTabId;
     }
+    if (followHostPage && isActive) activeDoc.activeTabId = target.activeTabId;
     target.sharedRole = collabRole() || target.sharedRole;
     if (!isActive) {
       persistDB();
@@ -2106,6 +2122,10 @@
     const tabs = activeDoc.tabs || [];
     const target = tabs.find((tab) => tab.id === tabId);
     if (!target || target.id === activeDoc.activeTabId) return;
+    if (partyPageLockedForCurrentUser()) {
+      toast("The party owner has locked navigation to their current page.");
+      return;
+    }
     saveActive();
     activeDoc.activeTabId = target.id;
     pendingCommentRange = null;
@@ -2118,6 +2138,7 @@
     updateToolbarState();
     pageScroll.scrollTop = 0;
     persistDB();
+    scheduleCollabPush();
     toast("Switched to “" + target.title + "”");
     renderView();
   }
@@ -5890,6 +5911,10 @@
   function openUtilityTab(type) {
     const page = UTILITY_PAGES[type];
     if (!activeDoc || !page) return;
+    if (partyPageLockedForCurrentUser()) {
+      toast("The party owner has locked navigation to their current page.");
+      return;
+    }
     let utilityTab = (activeDoc.tabs || []).find((tab) => tab.type === type);
     if (!utilityTab) {
       saveActive();
@@ -6027,9 +6052,13 @@
     let party = currentParty();
     let startedParty = false;
     if (party) {
-      if (party.status !== "lobby" || !collab.session || collab.session.role !== "owner" ||
-          party.hostAccountId !== (window.PaperDocsAuth && window.PaperDocsAuth.user && window.PaperDocsAuth.user.id)) {
-        throw new Error("You need to host an open party lobby to invite friends.");
+      const user = window.PaperDocsAuth && window.PaperDocsAuth.user;
+      const isOwner = Boolean(collab.session && collab.session.role === "owner" &&
+        user && party.hostAccountId === user.id);
+      const isAllowedMember = Boolean(partySelf(party) &&
+        party.settings && party.settings.allowMemberInvites);
+      if (party.status !== "lobby" || !collab.session || (!isOwner && !isAllowedMember)) {
+        throw new Error("The party owner has disabled member invitations.");
       }
     } else {
       await ensurePartyRoom();
@@ -6063,9 +6092,112 @@
     toast("Party ended");
   }
 
+  function openPartySettingsDialog() {
+    const party = currentParty();
+    const user = window.PaperDocsAuth && window.PaperDocsAuth.user;
+    if (!party || !collab || !collab.session || collab.session.role !== "owner" ||
+        !user || party.hostAccountId !== user.id) {
+      toast("Only the party owner can change party settings.", "error");
+      return;
+    }
+
+    const limitOptions = [0, 2, 3, 4, 5, 8, 10, 20, 50, 100];
+    if (!limitOptions.includes(party.maxPlayers)) limitOptions.push(party.maxPlayers);
+    limitOptions.sort((a, b) => a - b);
+    const limitOptionsHtml = limitOptions.map((limit) =>
+      '<option value="' + limit + '"' + (party.maxPlayers === limit ? " selected" : "") + ">" +
+        (limit === 0 ? "Unlimited" : limit + " members") + "</option>"
+    ).join("");
+    const settings = party.settings || {};
+    const toggle = (id, title, description, checked) =>
+      '<label class="settings-toggle"><input id="' + id + '" type="checkbox"' + (checked ? " checked" : "") + ">" +
+      '<span class="settings-toggle-copy"><strong>' + title + "</strong><small>" + description + "</small></span></label>";
+    const membersHtml = party.members.filter((member) => member.id !== collab.clientId).map((member) =>
+      '<div class="party-friend-row"><strong>' + escapeHTML(member.name || "Guest") +
+      '</strong><button class="hub-button danger" type="button" data-remove-party-member="' +
+      escapeAttr(member.id) + '">Remove</button></div>'
+    ).join("") || '<p class="hub-empty">No other members to remove.</p>';
+
+    showDialog({
+      title: "Party settings",
+      className: "party-settings-dialog",
+      body: '<p class="dialog-copy">Control who can join, invite, browse, and use remote play in your party.</p>' +
+        '<label class="settings-label" for="partyMemberLimit">Member limit</label>' +
+        '<select class="settings-select" id="partyMemberLimit">' + limitOptionsHtml + "</select>" +
+        toggle("partyPageLock", "Follow my page", "Party members follow your page and cannot navigate away while locked.", settings.pageLock) +
+        toggle("partyMemberInvites", "Allow members to invite", "Party members can invite their own friends.", settings.allowMemberInvites) +
+        toggle("partyRequireApproval", "Approve join requests", "When off, requests are accepted automatically while the lobby is open.", settings.requireJoinApproval !== false) +
+        toggle("partyAllowScreen", "Allow screen viewing", "Members can request to watch a screen you explicitly share.", settings.allowScreenViewing !== false) +
+        toggle("partyAllowControl", "Allow shared controls", "Members can request shared keyboard control in supported games.", settings.allowRemoteControl !== false) +
+        '<h3 class="settings-label">Party members</h3><div class="party-friend-list">' + membersHtml + "</div>" +
+        (activeDoc && activeDoc.roomCode === collab.session.code
+          ? ""
+          : '<p class="hub-footnote">Page lock follows tabs in the shared room document. Open that document before enabling it.</p>'),
+      footer: '<div class="footer-right"><button class="btn text" type="button" data-dialog-close>Cancel</button>' +
+        '<button class="btn primary" type="button" id="savePartySettings">Save settings</button></div>',
+      onMount() {
+        dialogBody.querySelectorAll("[data-remove-party-member]").forEach((button) => {
+          button.addEventListener("click", async () => {
+            if (!window.confirm("Remove " + (party.members.find((member) => member.id === button.dataset.removePartyMember)?.name || "this member") + " from the room and party?")) return;
+            button.disabled = true;
+            try {
+              await collab.removeMember(button.dataset.removePartyMember);
+              openPartySettingsDialog();
+            } catch (error) {
+              toast(error.message || "Could not remove this party member.", "error");
+              button.disabled = false;
+            }
+          });
+        });
+        const saveButton = $("#savePartySettings");
+        saveButton.addEventListener("click", async () => {
+          const pageLock = $("#partyPageLock").checked;
+          if (pageLock && (!activeDoc || activeDoc.roomCode !== collab.session.code)) {
+            toast("Open the shared room document before enabling page lock.", "error");
+            return;
+          }
+          saveButton.disabled = true;
+          try {
+            if (pageLock && activeDoc && activeDoc.roomCode === collab.session.code) {
+              saveActive();
+              clearTimeout(collabPushTimer);
+              const snapshot = collabSnapshot();
+              if (snapshot) await collab.pushDoc(snapshot);
+            }
+            await collab.updatePartySettings({
+              maxPlayers: Number($("#partyMemberLimit").value),
+              pageLock,
+              allowMemberInvites: $("#partyMemberInvites").checked,
+              requireJoinApproval: $("#partyRequireApproval").checked,
+              allowScreenViewing: $("#partyAllowScreen").checked,
+              allowRemoteControl: $("#partyAllowControl").checked
+            });
+            if (pageLock) {
+              await collab.updatePartyHostView(gamePlayer && !gamePlayer.hidden && activePartyGameId
+                ? { type: "game", gameId: activePartyGameId }
+                : { type: "tab", tabId: activeDoc.activeTabId });
+            }
+            closeDialog();
+            renderPartyBar();
+            updateGamePartyControls();
+            updateFriendsActivity();
+            toast("Party settings saved");
+          } catch (error) {
+            toast(error.message || "Could not save party settings.", "error");
+            saveButton.disabled = false;
+          }
+        });
+      }
+    });
+  }
+
   /* ------------------------------------------------------------ games tab */
   function openGamesTab() {
     if (!activeDoc) return;
+    if (partyPageLockedForCurrentUser()) {
+      toast("The party owner has locked navigation to their current page.");
+      return;
+    }
     let gamesTab = (activeDoc.tabs || []).find((tab) => tab.type === "games");
     if (!gamesTab) {
       saveActive();
@@ -6116,6 +6248,7 @@
           onAcceptPartyJoinRequest: acceptPartyStartRequest,
           onInviteFriend: inviteFriendToParty,
           onEndParty: endPartyFromFriends,
+          onOpenPartySettings: openPartySettingsDialog,
           activeParty: activePartyFriendContext()
         });
       } else if (pageType === "passwords" && window.PaperDocsVault) {
@@ -6332,12 +6465,31 @@
     return room && room.party ? room.party : null;
   }
 
+  function partyPageLockedForCurrentUser() {
+    const party = currentParty();
+    return Boolean(
+      party &&
+      party.settings &&
+      party.settings.pageLock &&
+      collab &&
+      party.hostId !== collab.clientId
+    );
+  }
+
   function activePartyFriendContext() {
     const party = currentParty();
     const user = window.PaperDocsAuth && window.PaperDocsAuth.user;
-    if (!party || party.status !== "lobby" || !collab || !collab.session ||
-        collab.session.role !== "owner" || !user || party.hostAccountId !== user.id) return null;
-    return { roomCode: collab.session.code, partyId: party.id };
+    const member = partySelf(party);
+    const isOwner = Boolean(party && collab && collab.session && user &&
+      collab.session.role === "owner" && party.hostAccountId === user.id);
+    const canInvite = Boolean(party && member && party.settings && party.settings.allowMemberInvites);
+    if (!party || party.status !== "lobby" || !collab || !collab.session || (!isOwner && !canInvite)) return null;
+    return {
+      roomCode: collab.session.code,
+      partyId: party.id,
+      isOwner,
+      settings: party.settings
+    };
   }
 
   function updateFriendsActivity() {
@@ -6450,8 +6602,14 @@
       if (window.PaperDocsAuth) window.PaperDocsAuth.open();
       return;
     }
-    if (party.status !== "lobby" || !collab.session || collab.session.role !== "owner") {
-      toast("Only the party host can invite friends to an open lobby.", "error");
+    const member = partySelf(party);
+    const canInvite = Boolean(
+      party.status === "lobby" &&
+      ((collab.session.role === "owner" && party.hostAccountId === window.PaperDocsAuth.user.id) ||
+       (member && party.settings && party.settings.allowMemberInvites))
+    );
+    if (!canInvite) {
+      toast("The party owner has disabled member invitations.", "error");
       return;
     }
 
@@ -6570,8 +6728,12 @@
     if (member && inLobby) {
       actions.push('<button class="party-action' + (member.ready ? "" : " primary") + '" type="button" data-party="ready">' + (member.ready ? "Not ready" : "I'm ready") + "</button>");
     }
+    const canInvite = Boolean(isOwner || (member && party.settings && party.settings.allowMemberInvites));
+    if (isOwner) actions.push('<button class="party-action" type="button" data-party="settings">Settings</button>');
     if (isOwner && inLobby) {
       actions.push('<button class="party-action primary" type="button" data-party="start"' + (allReady ? "" : " disabled") + ">Start game</button>");
+    }
+    if (canInvite && inLobby) {
       actions.push('<button class="party-action" type="button" data-party="invite">Invite</button>');
     }
     if (isOwner) actions.push('<button class="party-action danger" type="button" data-party="end">End party</button>');
@@ -6600,6 +6762,9 @@
             toast("Party game started");
           } else if (action === "invite") {
             openPartyInviteDialog();
+            return;
+          } else if (action === "settings") {
+            openPartySettingsDialog();
             return;
           } else if (action === "end") {
             await collab.endParty();
@@ -6708,10 +6873,29 @@
   }
 
   function handlePartyUpdate(room, party) {
+    if (party && party.settings && party.settings.pageLock &&
+        party.hostId !== (collab && collab.clientId) && party.hostView) {
+      if (party.hostView.type === "game") {
+        const hostGame = gameById(party.hostView.gameId);
+        if (hostGame && (activePartyGameId !== hostGame.id || gamePlayer.hidden)) openGamePlayer(hostGame);
+      } else if (gamePlayer && !gamePlayer.hidden) {
+        closeGamePlayer();
+      }
+    }
     updateGamePartyControls();
     renderPartyBar();
     syncPartyContext();
     updateFriendsActivity();
+  }
+
+  function publishPartyHostView(view) {
+    const party = currentParty();
+    if (!party || !party.settings || !party.settings.pageLock ||
+        party.hostId !== (collab && collab.clientId)) return;
+    collab.updatePartyHostView(view).catch((error) => {
+      console.error("Could not sync the party's locked page.", error);
+      toast("The party's locked page could not be updated.", "error");
+    });
   }
 
   function openGamePlayer(game) {
@@ -6735,6 +6919,7 @@
     updateGamePartyControls();
     renderPartyBar();
     updateFriendsActivity();
+    publishPartyHostView({ type: "game", gameId: game.id });
     setTimeout(() => {
       try { gameFrame.focus(); } catch (error) { /* ignore */ }
       syncPartyContext(true);
@@ -6752,6 +6937,7 @@
     gameFrame.src = "about:blank";
     activePartyGameId = null;
     lastGamePartySent = "";
+    if (activeDoc) publishPartyHostView({ type: "tab", tabId: activeDoc.activeTabId });
     updateFriendsActivity();
     if (partyBar) {
       partyBar.hidden = true;

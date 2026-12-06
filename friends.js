@@ -15,6 +15,7 @@
   let acceptPartyRequestHandler = null;
   let inviteFriendHandler = null;
   let endPartyHandler = null;
+  let partySettingsHandler = null;
   let activePartyContext = null;
   let selectedSection = "friends";
   let searchTimer = null;
@@ -26,6 +27,8 @@
   let presenceActivity = { context: "Document", gameId: "", gameName: "", partyRoomCode: "", partyId: "", partyStatus: "" };
   let snapshotVersion = 0;
   let searchVersion = 0;
+  const autoJoinRequestIds = new Set();
+  const autoJoiningRequestIds = new Set();
   const delegatedContainers = new WeakSet();
   const PRESENCE_HEARTBEAT_MS = 20000;
   const PRESENCE_ONLINE_MS = 90000;
@@ -35,6 +38,30 @@
 
   function auth() {
     return window.PaperDocsAuth || null;
+  }
+
+  const autoApprovedRequestIds = new Set();
+  async function autoApproveRequests(snapshot) {
+    if (!activePartyContext || !activePartyContext.settings ||
+        activePartyContext.settings.requireJoinApproval !== false) return;
+    const request = snapshot.incomingJoinRequests.find((item) =>
+      item.status === "pending" && !autoApprovedRequestIds.has(item.id)
+    );
+    if (!request) return;
+
+    autoApprovedRequestIds.add(request.id);
+    try {
+      if (request.party_id) {
+        await respondPartyJoinRequest(request.id, true);
+      } else if (acceptPartyRequestHandler) {
+        await acceptPartyRequestHandler(request);
+      }
+    } catch (error) {
+      autoApprovedRequestIds.delete(request.id);
+      setStatus(error.message || "Could not automatically approve the party request.", true);
+      return;
+    }
+    await refreshSnapshot({ quiet: true, skipAutoApprove: true });
   }
 
   function signedInClient() {
@@ -539,12 +566,38 @@
       if (version !== snapshotVersion) return snapshot;
       renderFriendsList(snapshot);
       if (!options.quiet) setStatus("");
+      if (!options.skipAutoJoin) void joinAcceptedRequest(snapshot);
+      if (!options.skipAutoApprove) void autoApproveRequests(snapshot);
       return snapshot;
     } catch (error) {
       if (version !== snapshotVersion) return null;
       renderFriendsList({ friends: [], incoming: [], outgoing: [], incomingParties: [], outgoingParties: [], incomingJoinRequests: [], outgoingJoinRequests: [] });
       setStatus(error.message || "Could not load Friends.", true);
       return null;
+    }
+  }
+
+  async function joinAcceptedRequest(snapshot) {
+    if (!joinRequestHandler) return;
+    const request = snapshot.outgoingJoinRequests.find((item) =>
+      item.status === "accepted" &&
+      autoJoinRequestIds.has(item.id) &&
+      !autoJoiningRequestIds.has(item.id)
+    );
+    if (!request) return;
+
+    autoJoinRequestIds.delete(request.id);
+    autoJoiningRequestIds.add(request.id);
+    try {
+      await joinRequestHandler(request);
+    } catch (error) {
+      setStatus(
+        "Your request was accepted, but joining automatically failed. Use Join party to retry. " +
+          (error.message || ""),
+        true
+      );
+    } finally {
+      autoJoiningRequestIds.delete(request.id);
     }
   }
 
@@ -562,6 +615,9 @@
       } else if (action === "end-party") {
         if (!endPartyHandler) throw new Error("Ending the party is unavailable.");
         await endPartyHandler();
+      } else if (action === "party-settings") {
+        if (!partySettingsHandler) throw new Error("Party settings are unavailable.");
+        await partySettingsHandler();
       } else if (action === "decline-party") await respondPartyInvite(id, false);
       else if (action === "accept-party") {
         const inviteRow = row.closest(".party-invite-row");
@@ -615,7 +671,8 @@
     control.dataset.partyCooldownBusy = "true";
     try {
       if (action === "request-party-join") {
-        await sendPartyJoinRequest(control.dataset.id, row.dataset.roomCode, row.dataset.partyId);
+        const requestId = await sendPartyJoinRequest(control.dataset.id, row.dataset.roomCode, row.dataset.partyId);
+        if (typeof requestId === "string" && requestId) autoJoinRequestIds.add(requestId);
         setStatus(row.dataset.partyId
           ? "Party join request sent. You can send another party request in 10 seconds."
           : "Party request sent. If they accept, they can create a party for you to join.");
@@ -734,6 +791,7 @@
     acceptPartyRequestHandler = options.onAcceptPartyJoinRequest || null;
     inviteFriendHandler = options.onInviteFriend || null;
     endPartyHandler = options.onEndParty || null;
+    partySettingsHandler = options.onOpenPartySettings || null;
     activePartyContext = options.activeParty || null;
     startPresenceHeartbeat();
     if (!container) return;
@@ -750,7 +808,10 @@
       '<div class="hub-shell friends-shell"><header class="hub-hero"><span class="hub-hero-icon mi" aria-hidden="true">group</span>' +
       '<div><p class="hub-eyebrow">YOUR COMMUNITY</p><h1>Friends</h1><p>See who is online, what they are playing, and invite or request to join.</p></div></header>' +
       '<section class="hub-card friend-party-banner" id="friendPartyBanner" hidden><div><strong>Your party lobby is open</strong><span>Friends can request to join or accept your invitation.</span></div>' +
-      '<button class="hub-button" type="button" data-friend-action="end-party">End party</button></section>' +
+      '<div class="friend-row-actions">' +
+      (activePartyContext && activePartyContext.isOwner
+        ? '<button class="hub-button" type="button" data-friend-action="party-settings">Party settings</button><button class="hub-button" type="button" data-friend-action="end-party">End party</button>'
+        : "") + '</div></section>' +
       '<section class="hub-card friend-search-card"><label for="friendSearchInput">Find a friend</label>' +
       '<div class="friend-search-row"><input id="friendSearchInput" type="search" maxlength="24" placeholder="Search display names" autocomplete="off">' +
       '<button class="hub-button primary" type="button" id="friendSearchBtn">Search</button></div>' +
@@ -779,7 +840,10 @@
   function setPartyContext(context) {
     const next = context && context.roomCode && context.partyId ? context : null;
     if ((activePartyContext && next && activePartyContext.roomCode === next.roomCode &&
-         activePartyContext.partyId === next.partyId) || (!activePartyContext && !next)) return;
+         activePartyContext.partyId === next.partyId &&
+         activePartyContext.isOwner === next.isOwner &&
+         JSON.stringify(activePartyContext.settings || {}) === JSON.stringify(next.settings || {})) ||
+        (!activePartyContext && !next)) return;
     activePartyContext = next;
     if (activeContainer && !activeContainer.hidden) void refreshSnapshot({ quiet: true });
   }

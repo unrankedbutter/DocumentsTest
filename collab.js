@@ -161,7 +161,14 @@
       mutateCurrentRoom((room) => {
         const member = room.members.find((item) => item.id === CLIENT_ID);
         if (member) member.name = clean;
-        if (room.party && room.party.hostId === CLIENT_ID) room.party.hostAccountId = nextAccount;
+        if (room.party) {
+          if (room.party.hostId === CLIENT_ID) room.party.hostAccountId = nextAccount;
+          const partyMember = room.party.members.find((item) => item.id === CLIENT_ID);
+          if (partyMember) {
+            partyMember.name = clean || partyMember.name;
+            partyMember.accountId = nextAccount;
+          }
+        }
       }).catch(() => {});
     }
     emit("profile", { identity });
@@ -186,11 +193,39 @@
     const member = raw && typeof raw === "object" ? raw : {};
     return {
       id: String(member.id || ""),
+      accountId: String(member.accountId || ""),
       name: String(member.name || "Guest").slice(0, 60),
       ready: Boolean(member.ready),
       playerIndex: Number.isFinite(Number(member.playerIndex)) ? Number(member.playerIndex) : -1,
       joinedAt: Number(member.joinedAt) || Date.now()
     };
+  }
+
+  function normalizeRemotePlay(raw) {
+    if (!raw || typeof raw !== "object") return null;
+    const description = (value, type) => {
+      if (!value || value.type !== type || typeof value.sdp !== "string") return null;
+      return { type, sdp: value.sdp.slice(0, 40000) };
+    };
+    return {
+      requestId: String(raw.requestId || "").slice(0, 80),
+      requesterId: String(raw.requesterId || "").slice(0, 100),
+      mode: raw.mode === "control" ? "control" : "view",
+      status: ["pending", "accepted", "declined"].includes(raw.status) ? raw.status : "pending",
+      offer: description(raw.offer, "offer"),
+      answer: description(raw.answer, "answer")
+    };
+  }
+
+  function normalizePartyHostView(raw) {
+    if (!raw || typeof raw !== "object") return null;
+    if (raw.type === "game" && raw.gameId) {
+      return { type: "game", gameId: String(raw.gameId).slice(0, 100) };
+    }
+    if (raw.type === "tab" && raw.tabId) {
+      return { type: "tab", tabId: String(raw.tabId).slice(0, 100) };
+    }
+    return null;
   }
 
   function normalizeParty(raw) {
@@ -206,6 +241,15 @@
       hostAccountId: String(raw.hostAccountId || ""),
       status: raw.status === "playing" ? "playing" : "lobby",
       members: Array.isArray(raw.members) ? raw.members.map(normalizePartyMember).filter((member) => member.id) : [],
+      settings: {
+        pageLock: Boolean(raw.settings && raw.settings.pageLock),
+        allowMemberInvites: Boolean(raw.settings && raw.settings.allowMemberInvites),
+        requireJoinApproval: !raw.settings || raw.settings.requireJoinApproval !== false,
+        allowScreenViewing: !raw.settings || raw.settings.allowScreenViewing !== false,
+        allowRemoteControl: !raw.settings || raw.settings.allowRemoteControl !== false
+      },
+      hostView: normalizePartyHostView(raw.hostView),
+      remotePlay: normalizeRemotePlay(raw.remotePlay),
       scores: raw.scores && typeof raw.scores === "object" ? clone(raw.scores) : {},
       game: raw.game && typeof raw.game === "object" ? clone(raw.game) : null,
       gameUpdatedBy: String(raw.gameUpdatedBy || ""),
@@ -824,6 +868,7 @@
         status: "lobby",
         members: [{
           id: CLIENT_ID,
+          accountId: identity.accountId || "",
           name: identity.name,
           ready: true,
           playerIndex: 0,
@@ -831,6 +876,15 @@
         }],
         scores: {},
         game: null,
+        settings: {
+          pageLock: false,
+          allowMemberInvites: false,
+          requireJoinApproval: true,
+          allowScreenViewing: true,
+          allowRemoteControl: true
+        },
+        hostView: null,
+        remotePlay: null,
         createdAt: Date.now()
       });
     };
@@ -855,6 +909,7 @@
       while (used.has(playerIndex)) playerIndex++;
       party.members.push({
         id: CLIENT_ID,
+        accountId: identity.accountId || "",
         name: identity.name,
         ready: false,
         playerIndex,
@@ -903,6 +958,72 @@
       if (!member) throw new Error("Join the party before changing your ready status.");
       member.ready = Boolean(ready);
       party.updatedAt = Date.now();
+    };
+    const room = session.remote
+      ? await mutateRemoteRoom(session.code, updater)
+      : mutateLocalRoom(session.code, updater);
+    trackRoom(room);
+    emit("party", { room, party: room.party });
+    return room.party;
+  }
+
+  async function updatePartySettings(settings) {
+    if (!session) throw new Error("Join a shared room first.");
+    if (!canManageRoom()) throw new Error("Only the party owner can change party settings.");
+    const updater = (room) => {
+      const party = room.party;
+      if (!party) throw new Error("There is no active party.");
+      const next = settings && typeof settings === "object" ? settings : {};
+      if (Object.prototype.hasOwnProperty.call(next, "maxPlayers")) {
+        const limit = Number(next.maxPlayers);
+        const normalizedLimit = limit === 0 ? 0 : Math.max(2, Math.min(100, Math.floor(limit) || 2));
+        if (normalizedLimit > 0 && party.members.length > normalizedLimit) {
+          throw new Error("The member limit cannot be lower than the current party size.");
+        }
+        party.maxPlayers = normalizedLimit;
+      }
+      if (Object.prototype.hasOwnProperty.call(next, "pageLock")) party.settings.pageLock = Boolean(next.pageLock);
+      if (Object.prototype.hasOwnProperty.call(next, "allowMemberInvites")) party.settings.allowMemberInvites = Boolean(next.allowMemberInvites);
+      if (Object.prototype.hasOwnProperty.call(next, "requireJoinApproval")) party.settings.requireJoinApproval = Boolean(next.requireJoinApproval);
+      if (Object.prototype.hasOwnProperty.call(next, "allowScreenViewing")) party.settings.allowScreenViewing = Boolean(next.allowScreenViewing);
+      if (Object.prototype.hasOwnProperty.call(next, "allowRemoteControl")) party.settings.allowRemoteControl = Boolean(next.allowRemoteControl);
+      party.updatedAt = Date.now();
+    };
+    const room = session.remote
+      ? await mutateRemoteRoom(session.code, updater)
+      : mutateLocalRoom(session.code, updater);
+    trackRoom(room);
+    emit("party", { room, party: room.party });
+    return room.party;
+  }
+
+  async function updatePartyRemotePlay(remotePlay) {
+    if (!session) throw new Error("Join a shared room first.");
+    const updater = (room) => {
+      const party = room.party;
+      if (!party || !party.members.some((member) => member.id === CLIENT_ID)) {
+        throw new Error("Join the party before starting remote play.");
+      }
+      party.remotePlay = normalizeRemotePlay(remotePlay);
+      party.updatedAt = Date.now();
+    };
+    const room = session.remote
+      ? await mutateRemoteRoom(session.code, updater)
+      : mutateLocalRoom(session.code, updater);
+    trackRoom(room);
+    emit("party", { room, party: room.party });
+    return room.party;
+  }
+
+  async function updatePartyHostView(hostView) {
+    if (!session) return null;
+    if (session.role !== "owner") throw new Error("Only the party host can change the shared page.");
+    const updater = (room) => {
+      if (!room.party || room.party.hostId !== CLIENT_ID) {
+        throw new Error("Only the party host can change the shared page.");
+      }
+      room.party.hostView = normalizePartyHostView(hostView);
+      room.party.updatedAt = Date.now();
     };
     const room = session.remote
       ? await mutateRemoteRoom(session.code, updater)
@@ -998,6 +1119,9 @@
     joinParty,
     leaveParty,
     setPartyReady,
+    updatePartySettings,
+    updatePartyRemotePlay,
+    updatePartyHostView,
     startPartyGame,
     pushPartyGame,
     endParty,
