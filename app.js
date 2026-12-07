@@ -50,7 +50,8 @@
     "snow-rider",
     "gun-spin",
     "death-run-3d",
-    "cookie-clicker"
+    "cookie-clicker",
+    "bit-life"
   ];
   const IMAGE_EXTS = ["png", "jpg", "jpeg", "webp", "svg", "gif", "avif"];
 
