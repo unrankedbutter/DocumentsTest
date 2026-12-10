@@ -1,0 +1,121 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Chess</title>
+<link rel="icon" href="icon.png" type="image/png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css?v=chess-draw-20261210">
+<script src="../shared/party.js?v=chess-party-20261210"></script>
+</head>
+<body>
+<div class="chess-app">
+  <header class="topbar">
+    <div class="brand">
+      <img class="brand-icon" src="icon.png" alt="" width="28" height="28">
+      <span>CHESS</span>
+    </div>
+    <div class="top-actions">
+      <span class="connection" id="connection"><i></i> Local game</span>
+      <button class="icon-button" id="muteBtn" title="Mute sounds" aria-label="Mute sounds" aria-pressed="false">🔊</button>
+      <button class="icon-button" id="flipBoard" title="Flip board" aria-label="Flip board">⇅</button>
+      <button class="icon-button" id="newGame" title="New game" aria-label="New game">＋</button>
+    </div>
+  </header>
+
+  <main class="layout">
+    <aside class="game-panel">
+      <div class="panel-heading">
+        <div>
+          <span class="eyebrow">CASUAL GAME</span>
+          <h1>Chess</h1>
+        </div>
+        <span class="rating-pill">♟ 1v1</span>
+      </div>
+
+      <div class="mode-switch">
+        <button class="mode active" id="localMode" type="button">Same device</button>
+        <button class="mode" id="partyMode" type="button">Party game</button>
+      </div>
+      <div class="mode-note" id="modeNote">Pass the device between players. White moves first.</div>
+
+      <div class="move-heading">
+        <h2>Moves</h2>
+        <span id="moveCount">0 moves</span>
+      </div>
+      <div class="move-list" id="moveList">
+        <div class="empty-moves">Your moves will appear here.</div>
+      </div>
+
+      <div class="panel-actions">
+        <button class="secondary-button" id="undoMove" type="button">↶ &nbsp;Take back</button>
+        <button class="secondary-button" id="offerDrawBtn" type="button" hidden>½ Offer draw</button>
+        <button class="secondary-button" id="resignBtn" type="button">⚑ Resign</button>
+        <button class="primary-button" id="resetGame" type="button">New game</button>
+      </div>
+      <div class="draw-offer-banner" id="drawOfferBanner" hidden>
+        <span id="drawOfferText">Draw offered</span>
+        <div class="draw-offer-actions">
+          <button type="button" class="secondary-button" id="declineDrawBtn">Decline</button>
+          <button type="button" class="primary-button" id="acceptDrawBtn">Accept</button>
+        </div>
+      </div>
+      <div class="game-footer">
+        <span>♜ Standard chess rules</span>
+        <span id="syncLabel">Moves saved locally</span>
+      </div>
+    </aside>
+
+    <section class="play-area">
+      <div class="player-row opponent" id="topPlayer">
+        <div class="avatar" id="topAvatar">♟</div>
+        <div class="player-meta">
+          <strong id="topName">Black</strong>
+          <span id="topSub">Opponent</span>
+        </div>
+        <div class="captured" id="topCaptured" aria-label="Captured by black"></div>
+        <div class="player-clock" id="topClock">—</div>
+      </div>
+
+      <div class="board-frame">
+        <div class="board" id="board" role="grid" aria-label="Chess board">
+          <div class="squares" id="squares"></div>
+          <div class="pieces-layer" id="piecesLayer"></div>
+          <div class="highlights" id="highlights"></div>
+        </div>
+      </div>
+
+      <div class="player-row you" id="bottomPlayer">
+        <div class="avatar" id="bottomAvatar">♙</div>
+        <div class="player-meta">
+          <strong id="bottomName">White</strong>
+          <span id="bottomSub">Your turn</span>
+        </div>
+        <div class="captured" id="bottomCaptured" aria-label="Captured by white"></div>
+        <div class="player-clock active" id="bottomClock">—</div>
+      </div>
+
+      <div class="status-line">
+        <span class="turn-dot" id="turnDot"></span>
+        <strong id="status">White to move</strong>
+        <span id="statusDetail">Make your move</span>
+      </div>
+    </section>
+  </main>
+
+  <div class="promotion-backdrop" id="promotionBackdrop" hidden>
+    <div class="promotion-card">
+      <h3>Promote your pawn</h3>
+      <p>Choose a piece</p>
+      <div id="promotionChoices" class="promotion-choices"></div>
+    </div>
+  </div>
+
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+</div>
+<script type="module" src="game.js?v=chess-draw-20261210"></script>
+</body>
+</html>
