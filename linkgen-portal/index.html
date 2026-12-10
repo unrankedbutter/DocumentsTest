@@ -1,3 +1,4 @@
+<<<<<<< HEAD
 <!doctype html>
 <html lang="en">
 <head>
@@ -531,3 +532,538 @@
   </script>
 </body>
 </html>
+=======
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f5f7fb">
+  <title>Temporary Docs copies - 24-hour expiry</title>
+  <style>
+    :root {
+      color-scheme: light;
+      font-family: Arial, sans-serif;
+      color: #202124;
+      background: #f5f7fb;
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      min-height: 100vh;
+      margin: 0;
+      display: grid;
+      place-items: center;
+      padding: 24px;
+    }
+
+    main {
+      width: min(100%, 520px);
+      padding: 32px;
+      border: 1px solid #dfe3eb;
+      border-radius: 20px;
+      background: #fff;
+      box-shadow: 0 12px 40px rgb(60 64 67 / 12%);
+    }
+
+    h1 { margin: 0 0 10px; font-size: 26px; }
+    p { line-height: 1.5; }
+    .hint { color: #5f6368; }
+
+    .check-option {
+      display: flex;
+      align-items: flex-start;
+      gap: 10px;
+      margin-top: 16px;
+      font-weight: 400;
+      line-height: 1.4;
+    }
+
+    .check-option input { margin-top: 3px; }
+
+    label {
+      display: block;
+      margin: 24px 0 8px;
+      font-weight: 600;
+    }
+
+    select, button {
+      min-height: 44px;
+      border-radius: 10px;
+      font: inherit;
+    }
+
+    select {
+      width: 100%;
+      padding: 0 40px 0 12px;
+      border: 1px solid #c7ccd5;
+      border-radius: 10px;
+      background-color: #fff;
+      background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24'%3E%3Cpath fill='none' stroke='%235f6368' stroke-width='2' stroke-linecap='round' stroke-linejoin='round' d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+      background-position: right 12px center;
+      background-repeat: no-repeat;
+      background-size: 16px;
+      appearance: none;
+      -webkit-appearance: none;
+      cursor: pointer;
+      transition: border-color .15s ease, box-shadow .15s ease, background-color .15s ease;
+    }
+
+    select:hover:not(:disabled) { border-color: #8b95a5; background-color: #f8fafd; }
+    select:focus-visible { outline: 2px solid #b6d0fb; outline-offset: 1px; border-color: #0b57d0; }
+    select option { background: #fff; color: #202124; }
+
+    button {
+      width: 100%;
+      margin-top: 16px;
+      border: 0;
+      background: #0b57d0;
+      color: #fff;
+      font-weight: 600;
+      cursor: pointer;
+    }
+
+    button:disabled { cursor: not-allowed; opacity: .65; }
+
+    .wait-note { margin: 12px 0 0; }
+
+    .progress-panel {
+      display: grid;
+      gap: 7px;
+      margin-top: 16px;
+    }
+
+    .progress-panel[hidden] { display: none; }
+
+    .progress-track {
+      height: 12px;
+      overflow: hidden;
+      border-radius: 999px;
+      background: #e8edf5;
+      box-shadow: inset 0 1px 2px rgb(32 33 36 / 10%);
+    }
+
+    .progress-fill {
+      width: 0;
+      height: 100%;
+      border-radius: inherit;
+      background: linear-gradient(90deg, #0b57d0, #7baaf7);
+      transition: width .25s ease;
+    }
+
+    .progress-track.indeterminate .progress-fill {
+      width: 36%;
+      animation: progress-travel 1.15s ease-in-out infinite alternate;
+    }
+
+    @keyframes progress-travel {
+      from { transform: translateX(-10%); }
+      to { transform: translateX(190%); }
+    }
+
+    #progressMessage {
+      margin: 0;
+      color: #5f6368;
+      font-size: 12px;
+    }
+
+    #status {
+      min-height: 24px;
+      margin: 18px 0 0;
+    }
+
+    #results {
+      display: grid;
+      gap: 10px;
+      padding-left: 24px;
+    }
+
+    #results a { color: #0b57d0; overflow-wrap: anywhere; }
+    #results small { display: block; margin-top: 4px; color: #5f6368; }
+    .error { color: #b3261e; }
+
+    @media (prefers-reduced-motion: reduce) {
+      .progress-fill { transition: none; }
+      .progress-track.indeterminate .progress-fill { animation: none; }
+    }
+
+    @media (max-width: 480px) {
+      main { padding: 24px 20px; }
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>Temporary Docs copies</h1>
+    <p class="hint">Every generated copy is public and expires automatically 24 hours after publishing. Up to five copies can be generated per IP per hour.</p>
+    <label for="copyCount">Number of copies</label>
+    <select id="copyCount">
+      <option value="1">1 copy</option>
+      <option value="2">2 copies</option>
+      <option value="3">3 copies</option>
+      <option value="4">4 copies</option>
+      <option value="5">5 copies</option>
+    </select>
+    <button id="generateButton" type="button">Generate 24-hour links</button>
+    <p class="hint wait-note">Generating links may take a while. Keep this page open while the temporary sites are copied and published.</p>
+    <div id="progressPanel" class="progress-panel" hidden>
+      <div id="progressTrack" class="progress-track" role="progressbar" aria-label="Link generation progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+        <div id="progressFill" class="progress-fill"></div>
+      </div>
+      <p id="progressMessage" aria-live="polite"></p>
+    </div>
+    <p id="status" role="status" aria-live="polite"></p>
+    <ol id="results"></ol>
+  </main>
+  <script>
+    const countSelect = document.querySelector("#copyCount");
+    const generateButton = document.querySelector("#generateButton");
+    const status = document.querySelector("#status");
+    const results = document.querySelector("#results");
+    const progressPanel = document.querySelector("#progressPanel");
+    const progressTrack = document.querySelector("#progressTrack");
+    const progressFill = document.querySelector("#progressFill");
+    const progressMessage = document.querySelector("#progressMessage");
+    let isAuthenticated = false;
+    let isGenerating = false;
+    let bridgeParentOrigin = "";
+    let activeBridgeRequestId = "";
+    const REQUEST_TIMEOUT_MS = 60000;
+
+    function isTrustedDocsOrigin(origin) {
+      try {
+        const url = new URL(origin);
+        return url.protocol === "https:" && url.hostname.endsWith(".here.now");
+      } catch {
+        return false;
+      }
+    }
+
+    function sendBridgeMessage(message) {
+      if (window.parent === window || !bridgeParentOrigin) return;
+      window.parent.postMessage(message, bridgeParentOrigin);
+    }
+
+    function showFailure(message) {
+      status.textContent = message;
+      status.classList.add("error");
+      if (activeBridgeRequestId) {
+        sendBridgeMessage({
+          type: "paperdocs-linkgen-error",
+          requestId: activeBridgeRequestId,
+          message
+        });
+      }
+    }
+
+    function updateControls() {
+      generateButton.disabled = isGenerating || !isAuthenticated;
+      countSelect.disabled = isGenerating;
+    }
+
+    function setAuthenticated(authenticated) {
+      isAuthenticated = Boolean(authenticated);
+      if (!isAuthenticated) {
+        status.classList.remove("error");
+        status.textContent = window.parent === window
+          ? "Open the Link Generator from Docs and sign in to generate links."
+          : "Sign in to your Docs account to generate links.";
+      } else {
+        status.textContent = "";
+        status.classList.remove("error");
+      }
+      updateControls();
+    }
+
+    window.addEventListener("message", (event) => {
+      if (window.parent === window ||
+          event.source !== window.parent ||
+          !isTrustedDocsOrigin(event.origin) ||
+          !event.data) return;
+      bridgeParentOrigin = event.origin;
+      if (event.data.type === "paperdocs-linkgen-auth") {
+        setAuthenticated(event.data.authenticated === true);
+        sendBridgeMessage({ type: "paperdocs-linkgen-ready" });
+      } else if (event.data.type === "paperdocs-linkgen-generate") {
+        setAuthenticated(event.data.authenticated === true);
+        void startGeneration(event.data.count, String(event.data.requestId || ""));
+      }
+    });
+
+    function setProgress(value, message, indeterminate = false) {
+      progressPanel.hidden = false;
+      progressMessage.textContent = message;
+      progressTrack.classList.toggle("indeterminate", indeterminate);
+      if (indeterminate) {
+        progressFill.style.removeProperty("width");
+        progressTrack.removeAttribute("aria-valuenow");
+      } else {
+        const progress = Math.max(0, Math.min(100, Math.round(value)));
+        progressFill.style.width = progress + "%";
+        progressTrack.setAttribute("aria-valuenow", String(progress));
+      }
+      if (activeBridgeRequestId) {
+        sendBridgeMessage({
+          type: "paperdocs-linkgen-progress",
+          requestId: activeBridgeRequestId,
+          progress: indeterminate ? null : Number(progressTrack.getAttribute("aria-valuenow")),
+          message,
+          indeterminate
+        });
+      }
+    }
+
+    async function withRequestTimeout(url, options, action, readResponse) {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+      try {
+        const response = await fetch(url, { ...options, signal: controller.signal });
+        return await readResponse(response);
+      } catch (error) {
+        if (error && error.name === "AbortError") {
+          throw new Error(action + " timed out after 60 seconds. Check your connection and try again.");
+        }
+        throw error;
+      } finally {
+        clearTimeout(timer);
+      }
+    }
+
+    function retryAfterText(secondsValue) {
+      const seconds = Math.max(1, Number(secondsValue) || 3600);
+      const minutes = Math.ceil(seconds / 60);
+      return minutes >= 60
+        ? "about " + Math.ceil(minutes / 60) + " hour" + (Math.ceil(minutes / 60) === 1 ? "" : "s")
+        : "about " + minutes + " minute" + (minutes === 1 ? "" : "s");
+    }
+
+    async function fetchJson(url, options, action) {
+      return withRequestTimeout(url, options, action, async (response) => {
+        const body = await response.text();
+        let payload = null;
+        try {
+          payload = body ? JSON.parse(body) : {};
+        } catch {
+          payload = null;
+        }
+        if (!response.ok) {
+          if (response.status === 429) {
+            throw new Error(action + " is rate-limited. Try again in " +
+              retryAfterText(response.headers.get("Retry-After")) + ".");
+          }
+          const reason = payload && (payload.message || payload.error) || body || "Request failed";
+          const code = payload && payload.code ? " (" + payload.code + ")" : "";
+          throw new Error(action + " failed (HTTP " + response.status + code + "): " + reason);
+        }
+        if (!payload || typeof payload !== "object") {
+          throw new Error(action + " returned an unreadable response (HTTP " + response.status + ").");
+        }
+        return payload;
+      });
+    }
+
+    function appendSiteLink(siteUrl, claimUrl, index) {
+      const item = document.createElement("li");
+      const link = document.createElement("a");
+      link.href = siteUrl;
+      link.target = "_blank";
+      link.rel = "noopener noreferrer";
+      link.textContent = siteUrl;
+      link.setAttribute("aria-label", "Open copy " + index + " at " + siteUrl);
+      item.appendChild(link);
+      const expiry = document.createElement("small");
+      expiry.textContent = "Expires automatically 24 hours after publishing.";
+      item.appendChild(expiry);
+      if (activeBridgeRequestId) {
+        sendBridgeMessage({
+          type: "paperdocs-linkgen-result",
+          requestId: activeBridgeRequestId,
+          siteUrl,
+          claimUrl,
+          index
+        });
+      }
+      if (claimUrl) {
+        const claim = new URL(claimUrl);
+        if (claim.protocol === "https:" && claim.hostname === "here.now") {
+          const details = document.createElement("details");
+          const summary = document.createElement("summary");
+          const privateLink = document.createElement("a");
+          summary.textContent = "Private claim link";
+          privateLink.href = claim.href;
+          privateLink.target = "_blank";
+          privateLink.rel = "noopener noreferrer";
+          privateLink.textContent = "Claim or manage this temporary copy";
+          details.append(summary, privateLink);
+          item.appendChild(details);
+        }
+      }
+      results.appendChild(item);
+    }
+
+    function encodeSitePath(path) {
+      return path.split("/").map(encodeURIComponent).join("/");
+    }
+
+    async function loadSourceFiles(onProgress) {
+      const listing = await fetchJson("./api/source-files", { method: "GET" }, "Loading the live site files");
+      if (!Array.isArray(listing.files) || listing.files.length === 0) {
+        throw new Error("The live site did not return any files to copy.");
+      }
+
+      const files = [];
+      for (let index = 0; index < listing.files.length; index += 1) {
+        const metadata = listing.files[index];
+        const bytes = await withRequestTimeout(
+          "./api/source-file/" + encodeSitePath(metadata.path),
+          { method: "GET" },
+          "Downloading " + metadata.path,
+          async (response) => {
+            if (!response.ok) {
+              throw new Error("Could not read " + metadata.path + " (HTTP " + response.status + ").");
+            }
+            return response.arrayBuffer();
+          }
+        );
+        if (bytes.byteLength !== metadata.size) {
+          throw new Error("The downloaded file size did not match for " + metadata.path + ".");
+        }
+        files.push({ metadata, bytes });
+        onProgress(5 + ((index + 1) / listing.files.length) * 20,
+          "Loading site files " + (index + 1) + " of " + listing.files.length + "...");
+      }
+      return files;
+    }
+
+    async function createTemporaryCopy(files, copyIndex, copyCount) {
+      setProgress(28 + ((copyIndex - 1) / copyCount) * 65,
+        "Preparing temporary copy " + copyIndex + " of " + copyCount + "...", true);
+      const manifest = files.map(({ metadata }) => ({
+        path: metadata.path,
+        size: metadata.size,
+        contentType: metadata.contentType || "application/octet-stream",
+        hash: metadata.hash
+      }));
+      const publish = await fetchJson("./api/temporary/create", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          files: manifest,
+          displayName: "Docs copy (expires after 24 hours)",
+          displayDescription: "Temporary public copy of Docs. Expires automatically after 24 hours."
+        })
+      }, "Creating the temporary site");
+
+      if (!publish.slug || !publish.upload || !publish.upload.versionId || !publish.upload.finalizeUrl) {
+        throw new Error("Here.now did not return the required upload details.");
+      }
+
+      const filesByPath = new Map(files.map((file) => [file.metadata.path, file]));
+      const uploadCount = publish.upload.uploads.length;
+      for (let index = 0; index < uploadCount; index += 1) {
+        const target = publish.upload.uploads[index];
+        const file = filesByPath.get(target.path);
+        if (!file) throw new Error("Here.now requested an unexpected file: " + target.path);
+        const progress = 28 + (((copyIndex - 1) + ((index + 1) / uploadCount)) / copyCount) * 62;
+        setProgress(progress,
+          "Uploading file " + (index + 1) + " of " + uploadCount + " for copy " + copyIndex + " of " + copyCount + "...");
+        await withRequestTimeout(target.url, {
+          method: target.method,
+          headers: target.headers,
+          body: file.bytes
+        }, "Uploading " + target.path, async (response) => {
+          if (!response.ok) {
+            throw new Error("Uploading " + target.path + " failed (HTTP " + response.status + ").");
+          }
+        });
+      }
+
+      setProgress(92 + (copyIndex / copyCount) * 7,
+        "Publishing temporary copy " + copyIndex + " of " + copyCount + "...", true);
+      const finalized = await fetchJson("./api/temporary/finalize/" + encodeURIComponent(publish.slug) + "/finalize", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ versionId: publish.upload.versionId })
+      }, "Finalizing the temporary site");
+      if (!finalized.siteUrl) throw new Error("Here.now did not return the temporary site's URL.");
+      return { siteUrl: finalized.siteUrl, claimUrl: publish.claimUrl || "" };
+    }
+
+    async function startGeneration(countValue, requestId = "") {
+      if (isGenerating) {
+        if (requestId) {
+          sendBridgeMessage({
+            type: "paperdocs-linkgen-error",
+            requestId,
+            message: "Another link generation is already running."
+          });
+        }
+        return;
+      }
+      activeBridgeRequestId = requestId;
+      if (!isAuthenticated) {
+        showFailure("Sign in to your Docs account to generate links.");
+        activeBridgeRequestId = "";
+        return;
+      }
+
+      const count = Number(countValue);
+      if (!Number.isInteger(count) || count < 1 || count > 5) {
+        showFailure("Choose between one and five copies.");
+        activeBridgeRequestId = "";
+        return;
+      }
+
+      isGenerating = true;
+      updateControls();
+      results.replaceChildren();
+      status.classList.remove("error");
+      setProgress(2, "Starting link generation...", true);
+      let completed = 0;
+
+      try {
+        const sourceFiles = await loadSourceFiles((progress, message) => setProgress(progress, message));
+        for (let index = 1; index <= count; index += 1) {
+          status.textContent = "Generating copy " + index + " of " + count + "...";
+          const result = await createTemporaryCopy(sourceFiles, index, count);
+          if (typeof result.siteUrl !== "string") {
+            throw new Error("The generator response did not include a site URL.");
+          }
+          const siteUrl = new URL(result.siteUrl);
+          if (siteUrl.protocol !== "https:" || !siteUrl.hostname.endsWith(".here.now")) {
+            throw new Error("The generator returned an unexpected site URL.");
+          }
+          appendSiteLink(siteUrl.href, result.claimUrl, index);
+          completed += 1;
+          setProgress(20 + (completed / count) * 80,
+            "Copy " + completed + " of " + count + " is ready.");
+        }
+        status.textContent = completed === 1
+          ? "Generated 1 temporary copy. It expires automatically after 24 hours."
+          : "Generated " + completed + " temporary copies. They expire automatically after 24 hours.";
+        progressMessage.textContent = "All links are ready and expire after 24 hours.";
+        if (activeBridgeRequestId) {
+          sendBridgeMessage({
+            type: "paperdocs-linkgen-complete",
+            requestId: activeBridgeRequestId,
+            completed,
+            count
+          });
+        }
+      } catch (error) {
+        showFailure((completed ? "Generated " + completed + " of " + count + ". " : "") + error.message);
+      } finally {
+        isGenerating = false;
+        updateControls();
+        activeBridgeRequestId = "";
+      }
+    }
+
+    generateButton.addEventListener("click", () => startGeneration(countSelect.value));
+
+    setAuthenticated(false);
+  </script>
+</body>
+</html>
+>>>>>>> ca57b9e3a1d65f787735b211f47cb8e324597d31
