@@ -6,7 +6,7 @@
  * the project URL and anon public key below. See README.md for setup steps.
  */
 window.PAPERDOCS_CONFIG = {
-  supabaseUrl: "https://bpgylrnsyozpnhfcajhe.supabase.co",
+  supabaseUrl: "https://bpgylrnsyozpnhfcajhe.supabase.co/rest/v1/",
   supabaseAnonKey: "sb_publishable_sUmivEdroxDIgl8K_EEjuw__NCwWssp",
   pollMs: 1400,
   heartbeatMs: 9000,
